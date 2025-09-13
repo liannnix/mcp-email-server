@@ -42,8 +42,8 @@ async def list_all_folders() -> dict[str, list[dict[str, Any]]]:
             # Get the appropriate handler for this account
             handler = dispatch_handler(account_name)
 
-            # List all folders using the * pattern
-            folders = await handler.list_folders("*")
+            # List all folders including subfolders (uses default * pattern)
+            folders = await handler.list_folders()
             all_folders[account_name] = folders
 
             print(f"   ✅ Successfully retrieved {len(folders)} folders")

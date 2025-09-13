@@ -487,11 +487,17 @@ class EmailClient:
                 return 0
 
     async def list_folders(self, pattern: str = "*") -> list[dict[str, Any]]:
-        """List all IMAP folders with details."""
+        """List all IMAP folders with details.
+
+        Args:
+            pattern: IMAP folder pattern. Use "*" for all folders including subfolders,
+                    specific patterns for filtered results.
+        """
         async with self.imap_connection(select_folder=None) as imap:
             # List folders matching pattern
             # list() expects reference_name and mailbox_pattern
             _, folders = await imap.list('""', pattern)
+
             folder_info = []
 
             for folder in folders:
@@ -499,7 +505,8 @@ class EmailClient:
                     folder_str = folder.decode("utf-8")
 
                     # Skip IMAP completion messages and other non-folder responses
-                    if any(msg in folder_str.lower() for msg in ["completed", "list", "ok", "bye"]):
+                    # Only skip actual completion messages, not folders containing these words
+                    if any(folder_str.lower().endswith(msg) for msg in ["completed", "list completed", "ok", "bye"]):
                         continue
 
                     # Parse IMAP LIST response: (\Flags) delimiter folder_name

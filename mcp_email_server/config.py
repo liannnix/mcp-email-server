@@ -324,6 +324,7 @@ def store_settings(settings: Settings | None = None) -> None:
 
 
 def delete_settings() -> None:
+    logger.info(f"Checking for settings file at {CONFIG_PATH}")
     if not CONFIG_PATH.exists():
         logger.info(f"Settings file {CONFIG_PATH} does not exist")
         return

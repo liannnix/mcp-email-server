@@ -1,24 +1,39 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
-from mcp_email_server.config import EmailServer, EmailSettings, ProviderSettings, delete_settings
+from mcp_email_server.config import EmailServer, EmailSettings, ProviderSettings
 
 _HERE = Path(__file__).resolve().parent
-
-os.environ["MCP_EMAIL_SERVER_CONFIG_PATH"] = (_HERE / "config.toml").as_posix()
-os.environ["MCP_EMAIL_SERVER_LOG_LEVEL"] = "DEBUG"
 
 
 @pytest.fixture(autouse=True)
 def patch_env(monkeypatch: pytest.MonkeyPatch, tmp_path: pytest.TempPathFactory):
-    delete_settings()
+    # Create a temporary empty config file for tests
+    empty_config = tmp_path / "empty_config.toml"
+    empty_config.write_text("")
+
+    # Ensure we're using empty test config by setting the environment variable
+    # This isolates tests from the real user config
+    monkeypatch.setenv("MCP_EMAIL_SERVER_CONFIG_PATH", empty_config.as_posix())
+    monkeypatch.setenv("MCP_EMAIL_SERVER_LOG_LEVEL", "DEBUG")
+
+    # Force reload settings for each test to ensure isolation
+    import sys
+
+    # Remove config module from cache to force reload with new env vars
+    if "mcp_email_server.config" in sys.modules:
+        del sys.modules["mcp_email_server.config"]
+
+    # Import fresh module
+    from mcp_email_server.config import get_settings
+
+    get_settings(reload=True)
     yield
 
 

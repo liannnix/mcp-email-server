@@ -1,16 +1,17 @@
 import pytest
 from pydantic import ValidationError
 
-from mcp_email_server.config import (
-    EmailServer,
-    EmailSettings,
-    ProviderSettings,
-    get_settings,
-    store_settings,
-)
-
 
 def test_config():
+    # Defer imports until after environment is set up by fixture
+    from mcp_email_server.config import (
+        EmailServer,
+        EmailSettings,
+        ProviderSettings,
+        get_settings,
+        store_settings,
+    )
+
     settings = get_settings()
     assert settings.emails == []
     settings.emails.append(
@@ -23,14 +24,14 @@ def test_config():
                 password="test",
                 host="imap.gmail.com",
                 port=993,
-                ssl=True,
+                use_ssl=True,
             ),
             outgoing=EmailServer(
                 user_name="test",
                 password="test",
                 host="smtp.gmail.com",
                 port=587,
-                ssl=True,
+                use_ssl=True,
             ),
         )
     )
@@ -50,14 +51,14 @@ def test_config():
                     password="test",
                     host="imap.gmail.com",
                     port=993,
-                    ssl=True,
+                    use_ssl=True,
                 ),
                 outgoing=EmailServer(
                     user_name="test",
                     password="test",
                     host="smtp.gmail.com",
                     port=587,
-                    ssl=True,
+                    use_ssl=True,
                 ),
             )
         )
