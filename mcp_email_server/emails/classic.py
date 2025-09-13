@@ -497,7 +497,33 @@ class EmailClient:
             for folder in folders:
                 if isinstance(folder, bytes):
                     folder_str = folder.decode("utf-8")
-                    # Parse IMAP LIST response: (\Flags) "delimiter" "folder name"
+
+                    # Skip IMAP completion messages and other non-folder responses
+                    if any(msg in folder_str.lower() for msg in ["completed", "list", "ok", "bye"]):
+                        continue
+
+                    # Parse IMAP LIST response: (\Flags) delimiter folder_name
+                    # Example formats:
+                    # 1. (\HasNoChildren \UnMarked) "/" WorkInProgress
+                    # 2. (\HasNoChildren) "/" "Folder Name"
+                    # 3. (\Noselect) "/" "Folder Name"
+
+                    # Try pattern 1: (flags) delimiter name (no quotes)
+                    match = re.match(r"\(([^)]*)\)\s+([^\s]+)\s+(.+)$", folder_str)
+                    if match:
+                        flags, delimiter, name = match.groups()
+                        # Remove quotes from delimiter and name if present
+                        delimiter = delimiter.strip('"')
+                        name = name.strip('"')
+                        folder_info.append({
+                            "name": name,
+                            "delimiter": delimiter,
+                            "flags": flags.split() if flags else [],
+                            "can_select": "\\Noselect" not in flags,
+                        })
+                        continue
+
+                    # Try pattern 2: (flags) "delimiter" "folder name"
                     match = re.match(r'\(([^)]*)\)\s+"([^"]+)"\s+"([^"]+)"', folder_str)
                     if match:
                         flags, delimiter, name = match.groups()
@@ -506,6 +532,18 @@ class EmailClient:
                             "delimiter": delimiter,
                             "flags": flags.split() if flags else [],
                             "can_select": "\\Noselect" not in flags,
+                        })
+                        continue
+
+                    # Fallback: extract last part as folder name
+                    parts = folder_str.split()
+                    if len(parts) >= 3:
+                        name = parts[-1].strip('"')
+                        folder_info.append({
+                            "name": name,
+                            "delimiter": "/",
+                            "flags": [],
+                            "can_select": True,
                         })
 
             return folder_info
