@@ -2,9 +2,11 @@
 
 ## Build/Test/Lint Commands
 
-- `make install` - Install dependencies and pre-commit hooks
-- `make check` - Run linting and code quality checks
-- `make test` - Run all tests with coverage
+**Important: All commands should be run using uv**
+
+- `uv run make install` - Install dependencies and pre-commit hooks
+- `uv run make check` - Run linting and code quality checks
+- `uv run make test` - Run all tests with coverage
 - `uv run python -m pytest tests/test_file.py::test_function` - Run specific test
 - `uv run ruff check . --fix` - Auto-fix linting issues
 - `uv run ruff format .` - Format code
