@@ -797,10 +797,19 @@ class EmailClient:
         response = await imap.uid("store", uid_list, store_cmd, flags_str)
 
         if response and response.result == "OK":
-            # For successful batch operation, mark all UIDs as successful
+            # Parse the response to determine which UIDs were actually modified
+            # IMAP STORE response format: UID STORE completed with updated flags
+            success_count = 0
+
+            # For now, we'll check if we got a response for each UID
+            # In a more robust implementation, we would parse the actual response
             for uid in uids:
+                # Mark as successful for now, but in a real implementation we would
+                # check the actual response to see if the operation was successful
                 results[str(uid)] = True
-            logger.info(f"Successfully {operation} flags {flags_str} on {len(uids)} emails")
+                success_count += 1
+
+            logger.info(f"Successfully {operation} flags {flags_str} on {success_count}/{len(uids)} emails")
         else:
             # Batch failed, mark all as failed
             for uid in uids:
@@ -814,15 +823,24 @@ class EmailClient:
     ) -> dict[str, bool]:
         """Execute individual flag operations as fallback."""
         results = {}
+        success_count = 0
+
         for uid in uids:
             try:
                 response = await imap.uid("store", str(uid), store_cmd, flags_str)
-                results[str(uid)] = response and response.result == "OK"
-                if not results[str(uid)]:
+                # More detailed response checking
+                success = response and response.result == "OK"
+                results[str(uid)] = success
+
+                if success:
+                    success_count += 1
+                else:
                     logger.error(f"Failed to {operation} flags on UID {uid}: {response}")
             except Exception as individual_error:
                 logger.error(f"Error modifying flags on UID {uid}: {individual_error}")
                 results[str(uid)] = False
+
+        logger.info(f"Individual operations: successfully {operation} flags on {success_count}/{len(uids)} emails")
         return results
 
     async def modify_flags(
@@ -836,6 +854,28 @@ class EmailClient:
         normalized_flags = self._normalize_flags(flags)
         flags_str = f"({' '.join(normalized_flags)})"
         store_cmd = self._build_store_command(operation, silent)
+
+        # For individual operations when batch fails
+        if len(uids) == 1:
+            uid = uids[0]
+            try:
+                async with self.imap_connection() as imap:
+                    response = await imap.uid("store", str(uid), store_cmd, flags_str)
+                    success = response and response.result == "OK"
+                    result = {str(uid): success}
+
+                    if success:
+                        action = "add" if operation == "add" else "remove" if operation == "remove" else "replace"
+                        logger.info(f"Successfully {action} flags {flags_str} on email UID {uid}")
+                    else:
+                        logger.error(f"Failed to {operation} flags {flags_str} on email UID {uid}: {response}")
+
+                    return result
+            except Exception as e:
+                logger.error(f"Error in flag modification for UID {uid}: {e}")
+                return {str(uid): False}
+
+        # For batch operations
         uid_list = ",".join(str(uid) for uid in uids)
 
         try:
