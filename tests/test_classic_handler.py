@@ -108,24 +108,33 @@ class TestClassicEmailHandler:
 
                 # Verify the client methods were called correctly
                 classic_handler.incoming_client.get_emails_stream.assert_called_once_with(
-                    1,
-                    10,
-                    now,
-                    None,
-                    "Test",
-                    None,
-                    None,
-                    "sender@example.com",
-                    None,
-                    "desc",
-                    False,
-                    False,
-                    "html",
-                    None,
-                    None,
+                    page=1,
+                    page_size=10,
+                    before=now,
+                    since=None,
+                    subject="Test",
+                    body=None,
+                    text=None,
+                    from_address="sender@example.com",
+                    to_address=None,
+                    order="desc",
+                    unread_only=False,
+                    flagged_only=False,
+                    output_format="html",
+                    truncate_body=None,
+                    folder=None,
                 )
                 mock_count.assert_called_once_with(
-                    now, None, "Test", None, None, "sender@example.com", None, False, False, None
+                    before=now,
+                    since=None,
+                    subject="Test",
+                    body=None,
+                    text=None,
+                    from_address="sender@example.com",
+                    to_address=None,
+                    unread_only=False,
+                    flagged_only=False,
+                    folder=None,
                 )
 
     @pytest.mark.asyncio

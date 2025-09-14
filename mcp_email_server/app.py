@@ -11,7 +11,7 @@ from mcp_email_server.config import (
     get_settings,
 )
 from mcp_email_server.emails.dispatcher import dispatch_handler
-from mcp_email_server.emails.models import EmailPageResponse
+from mcp_email_server.emails.models import EmailMetadataPageResponse, EmailPageResponse
 from mcp_email_server.log import logger
 
 mcp = FastMCP("email")
@@ -301,28 +301,57 @@ async def remove_email_flags(
     }
 
 
-@mcp.tool(description="Replace all flags on one or more emails with the specified flags.")
-async def replace_email_flags(
+@mcp.tool(description="Get paginated list of email metadata without body content. Efficient for large inboxes.")
+async def list_emails_metadata(
     account_name: Annotated[str, Field(description="The name of the email account.")],
-    uids: Annotated[list[str | int], Field(description="List of email UIDs to replace flags on.")],
-    flags: Annotated[list[str], Field(description="List of flags to set (replaces all existing flags).")],
-    silent: Annotated[
-        bool, Field(description="Use silent operation to suppress server responses (default: False)")
-    ] = False,
-) -> dict[str, Any]:
+    page: Annotated[
+        int,
+        Field(default=1, description="The page number to retrieve (starting from 1)."),
+    ] = 1,
+    page_size: Annotated[int, Field(default=10, description="The number of emails to retrieve per page.")] = 10,
+    before: Annotated[
+        datetime | None,
+        Field(default=None, description="Retrieve emails before this datetime (UTC)."),
+    ] = None,
+    since: Annotated[
+        datetime | None,
+        Field(default=None, description="Retrieve emails since this datetime (UTC)."),
+    ] = None,
+    subject: Annotated[str | None, Field(default=None, description="Filter emails by subject.")] = None,
+    from_address: Annotated[str | None, Field(default=None, description="Filter emails by sender address.")] = None,
+    to_address: Annotated[
+        str | None,
+        Field(default=None, description="Filter emails by recipient address."),
+    ] = None,
+    order: Annotated[
+        Literal["asc", "desc"],
+        Field(default="desc", description="Order emails by date: 'asc' or 'desc'."),
+    ] = "desc",
+    unread_only: Annotated[bool, Field(default=False, description="Filter to show only unread emails.")] = False,
+    flagged_only: Annotated[bool, Field(default=False, description="Filter to show only flagged emails.")] = False,
+    folder: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Email folder to search in (e.g., 'INBOX.Junk', 'INBOX.Spam'). If not specified, searches INBOX.",
+        ),
+    ] = None,
+) -> EmailMetadataPageResponse:
     handler = dispatch_handler(account_name)
 
-    # Convert UIDs to strings
-    uid_strings = [str(uid) for uid in uids]
+    if not hasattr(handler, "get_emails_metadata"):
+        raise ValueError(f"Handler for account {account_name} does not support metadata listing.")
 
-    results = await handler.replace_flags(uid_strings, flags, silent)
-
-    successful = sum(results.values())
-    return {
-        "results": results,
-        "total_modified": successful,
-        "failed": len(uids) - successful,
-        "operation": "replace_flags",
-        "flags": flags,
-        "silent": silent,
-    }
+    return await handler.get_emails_metadata(
+        page=page,
+        page_size=page_size,
+        before=before,
+        since=since,
+        subject=subject,
+        from_address=from_address,
+        to_address=to_address,
+        order=order,
+        unread_only=unread_only,
+        flagged_only=flagged_only,
+        folder=folder,
+    )

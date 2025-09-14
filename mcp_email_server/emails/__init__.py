@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from mcp_email_server.emails.models import EmailPageResponse
+    from mcp_email_server.emails.models import EmailMetadataPageResponse, EmailPageResponse
 
 
 class EmailHandler(abc.ABC):
@@ -28,6 +28,25 @@ class EmailHandler(abc.ABC):
     ) -> "EmailPageResponse":
         """
         Get emails
+        """
+
+    @abc.abstractmethod
+    async def get_emails_metadata(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+        folder: str | None = None,
+    ) -> "EmailMetadataPageResponse":
+        """
+        Get email metadata without body content
         """
 
     @abc.abstractmethod
@@ -58,4 +77,22 @@ class EmailHandler(abc.ABC):
     async def get_email_by_uid(self, uid: str, output_format: str = "html") -> dict[str, Any] | None:
         """
         Get a single email by its UID without truncation
+        """
+
+    @abc.abstractmethod
+    async def add_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+        """
+        Add flags to emails
+        """
+
+    @abc.abstractmethod
+    async def remove_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+        """
+        Remove flags from emails
+        """
+
+    @abc.abstractmethod
+    async def replace_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+        """
+        Replace all flags on emails
         """

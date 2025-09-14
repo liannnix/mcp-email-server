@@ -5,8 +5,6 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from email.mime.text import MIMEText
-from email.parser import BytesParser
-from email.policy import default
 from typing import Any
 
 import aioimaplib
@@ -14,9 +12,8 @@ import aiosmtplib
 
 from mcp_email_server.config import EmailServer, EmailSettings
 from mcp_email_server.emails import EmailHandler
-from mcp_email_server.emails.models import EmailData, EmailPageResponse
+from mcp_email_server.emails.models import EmailData, EmailMetadata, EmailMetadataPageResponse, EmailPageResponse
 from mcp_email_server.log import logger
-from mcp_email_server.utils.html_converter import determine_output_format
 
 
 class EmailClient:
@@ -235,47 +232,191 @@ class EmailClient:
 
         return body, content_type
 
-    def _parse_email_data(
+    async def _get_email_metadata(self, imap, uid: str) -> dict[str, Any] | None:
+        """Fetch email metadata (headers + flags + size) without body content."""
+        # ruff: noqa: C901
+        try:
+            # Fetch headers, flags, and size without body
+            fetch_response = await imap.uid("fetch", uid, "(UID BODY.PEEK[HEADER] FLAGS RFC822.SIZE)")
+
+            if not hasattr(fetch_response, "result") or fetch_response.result != "OK":
+                logger.error(f"Failed to fetch metadata for UID {uid}: {fetch_response}")
+                return None
+
+            # Parse response
+            if not hasattr(fetch_response, "lines"):
+                logger.error(f"Invalid response format for UID {uid}: {fetch_response}")
+                return None
+
+            lines = fetch_response.lines
+            if not lines:
+                return None
+
+            # Extract flags
+            flags = []
+            for line in lines:
+                line_str = line.decode("utf-8", errors="ignore")
+                if "FLAGS" in line_str:
+                    import re
+
+                    flags_match = re.search(r"FLAGS\s*\(([^)]*)\)", line_str)
+                    if flags_match:
+                        flags = [f.strip() for f in flags_match.group(1).split()]
+                    break
+
+            # Extract headers (find the HEADER part)
+            header_data = None
+            # Пробуем найти заголовки в ответе
+            for i, line in enumerate(lines):
+                if isinstance(line, bytes | bytearray):
+                    line_str = line.decode("utf-8", errors="ignore")
+                    # Ищем строку, которая содержит информацию o заголовках
+                    if "BODY[HEADER]" in line_str.upper() and i + 1 < len(lines):
+                        next_line = lines[i + 1]
+                        if isinstance(next_line, bytes | bytearray):
+                            # Проверяем, что это действительно заголовки
+                            header_str = next_line.decode("utf-8", errors="ignore").upper()
+                            if "FROM:" in header_str or "SUBJECT:" in header_str or "DATE:" in header_str:
+                                header_data = next_line
+                                break
+
+            if not header_data:
+                return None
+
+            # Parse headers
+            from email.parser import BytesParser
+
+            parser = BytesParser()
+            msg = parser.parsebytes(header_data)
+
+            subject = msg.get("Subject", "")
+            if isinstance(subject, bytes):
+                try:
+                    subject = subject.decode("utf-8")
+                except UnicodeDecodeError:
+                    subject = subject.decode("utf-8", errors="replace")
+
+            sender = msg.get("From", "")
+            if isinstance(sender, bytes):
+                try:
+                    sender = sender.decode("utf-8")
+                except UnicodeDecodeError:
+                    sender = sender.decode("utf-8", errors="replace")
+
+            date_str = msg.get("Date", "")
+
+            # Parse date
+            from email.utils import mktime_tz, parsedate_tz
+
+            date_tuple = parsedate_tz(date_str)
+            if date_tuple:
+                try:
+                    date = datetime.fromtimestamp(mktime_tz(date_tuple))
+                except (ValueError, OverflowError, OSError):
+                    # Если возникает ошибка при преобразовании, используем текущую дату
+                    date = datetime.now()
+            else:
+                date = datetime.now()
+
+            # Extract recipients (To, Cc)
+            to = msg.get("To", "")
+            cc = msg.get("Cc", "")
+            recipients = []
+            if to:
+                from email.utils import getaddresses
+
+                recipients.extend([addr[1] for addr in getaddresses([to])])
+            if cc:
+                recipients.extend([addr[1] for addr in getaddresses([cc])])
+
+            # Check for attachments (look for Content-Type multipart/mixed or similar)
+            has_attachments = (
+                "multipart" in msg.get("Content-Type", "")
+                or any(part.get_content_maintype() == "multipart" for part in msg.walk())
+                if msg.is_multipart()
+                else False
+            )
+
+            # Extract size from response
+            size = 0
+            for line in lines:
+                line_str = line.decode("utf-8", errors="ignore")
+                if "RFC822.SIZE" in line_str:
+                    import re
+
+                    size_match = re.search(r"RFC822.SIZE\s+(\d+)", line_str)
+                    if size_match:
+                        size = int(size_match.group(1))
+                    break
+
+            return {
+                "uid": uid,
+                "subject": subject,
+                "sender": sender,
+                "recipients": recipients,
+                "date": date,
+                "flags": flags,
+                "size": size,
+                "has_attachments": has_attachments,
+            }
+        except Exception as e:
+            logger.error(f"Error fetching metadata for UID {uid}: {e}")
+            return None
+
+    async def get_emails_metadata_stream(
         self,
-        raw_email: bytes,
-        uid: str,
-        flags: list[str] | None = None,
-        output_format: str = "html",
-        truncate_body: int | None = None,
-    ) -> dict[str, Any]:
-        """Parse raw email data into a structured dictionary with format conversion."""
-        parser = BytesParser(policy=default)
-        email_message = parser.parsebytes(raw_email)
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+        folder: str | None = None,
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        """Stream email metadata without body content."""
+        effective_folder = folder or "INBOX"
+        async with self.imap_connection(select_folder=effective_folder) as imap:
+            search_criteria = self._build_search_criteria(
+                before,
+                since,
+                subject=subject,
+                body=None,
+                text=None,
+                from_address=from_address,
+                to_address=to_address,
+                unread_only=unread_only,
+                flagged_only=flagged_only,
+            )
 
-        # Extract headers
-        subject, sender, date = self._parse_email_headers(email_message)
+            response, messages = await imap.uid_search(*search_criteria)
 
-        # Extract body content
-        if email_message.is_multipart():
-            body, content_type, attachments = self._extract_multipart_content(email_message)
-            # Store content type as multipart for format processing
-            content_type = "multipart/alternative"
-        else:
-            body, content_type = self._extract_single_part_content(email_message)
-            attachments = []
+            # Проверяем результат поиска
+            if hasattr(response, "result") and response.result != "OK":
+                logger.error(f"Search failed: {response}")
+                return
 
-        # Apply format conversion
-        processed_body, body_format = determine_output_format(body, content_type, email_message, output_format)
+            # Проверяем, есть ли сообщения
+            if not messages or not messages[0]:
+                logger.debug("No messages found for search criteria")
+                return
 
-        # Apply truncation if specified
-        if truncate_body is not None and len(processed_body) > truncate_body:
-            processed_body = processed_body[:truncate_body] + "... [truncated]"
+            # Parse UIDs
+            message_ids = messages[0].split()
+            if order == "desc":
+                message_ids.reverse()
 
-        return {
-            "uid": uid,
-            "subject": subject,
-            "from": sender,
-            "body": processed_body,
-            "body_format": body_format,
-            "date": date,
-            "attachments": attachments,
-            "flags": flags or [],
-        }
+            start = (page - 1) * page_size
+            end = start + page_size
+
+            for message_id in message_ids[start:end]:
+                uid = message_id.decode("utf-8")
+                metadata = await self._get_email_metadata(imap, uid)
+                if metadata:
+                    yield metadata
 
     async def get_emails_stream(
         self,
@@ -784,29 +925,46 @@ class ClassicEmailHandler(EmailHandler):
         output_format: str = "html",
         truncate_body: int | None = None,
         folder: str | None = None,
-    ) -> EmailPageResponse:
-        emails = []
+    ) -> "EmailPageResponse":
+        """
+        Get emails
+        """
+
+        email_list = []
         async for email_data in self.incoming_client.get_emails_stream(
-            page,
-            page_size,
-            before,
-            since,
-            subject,
-            body,
-            text,
-            from_address,
-            to_address,
-            order,
-            unread_only,
-            flagged_only,
-            output_format,
-            truncate_body,
-            folder,
+            page=page,
+            page_size=page_size,
+            before=before,
+            since=since,
+            subject=subject,
+            body=body,
+            text=text,
+            from_address=from_address,
+            to_address=to_address,
+            order=order,
+            unread_only=unread_only,
+            flagged_only=flagged_only,
+            output_format=output_format,
+            truncate_body=truncate_body,
+            folder=folder,
         ):
-            emails.append(EmailData.from_email(email_data))
+            # Convert dict to EmailData model
+            email_list.append(EmailData.from_email(email_data))
+
+        # Get total count
         total = await self.incoming_client.get_email_count(
-            before, since, subject, body, text, from_address, to_address, unread_only, flagged_only, folder
+            before=before,
+            since=since,
+            subject=subject,
+            body=body,
+            text=text,
+            from_address=from_address,
+            to_address=to_address,
+            unread_only=unread_only,
+            flagged_only=flagged_only,
+            folder=folder,
         )
+
         return EmailPageResponse(
             page=page,
             page_size=page_size,
@@ -815,7 +973,58 @@ class ClassicEmailHandler(EmailHandler):
             subject=subject,
             body=body,
             text=text,
-            emails=emails,
+            from_address=from_address,
+            to_address=to_address,
+            folder=folder,
+            emails=email_list,
+            total=total,
+        )
+
+    async def get_emails_metadata(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+        folder: str | None = None,
+    ) -> EmailMetadataPageResponse:
+        """Get paginated email metadata without body content."""
+        metadata_list = []
+        async for metadata_dict in self.incoming_client.get_emails_metadata_stream(
+            page, page_size, before, since, subject, from_address, to_address, order, unread_only, flagged_only, folder
+        ):
+            metadata = EmailMetadata.from_email_metadata_dict(metadata_dict)
+            metadata_list.append(metadata)
+
+        total = await self.incoming_client.get_email_count(
+            before,
+            since,
+            subject=subject,
+            body=None,
+            text=None,
+            from_address=from_address,
+            to_address=to_address,
+            unread_only=unread_only,
+            flagged_only=flagged_only,
+            folder=folder,
+        )
+
+        return EmailMetadataPageResponse(
+            page=page,
+            page_size=page_size,
+            before=before,
+            since=since,
+            subject=subject,
+            from_address=from_address,
+            to_address=to_address,
+            folder=folder,
+            emails=metadata_list,
             total=total,
         )
 

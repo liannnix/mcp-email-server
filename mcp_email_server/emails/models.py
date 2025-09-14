@@ -45,3 +45,49 @@ class EmailPageResponse(BaseModel):
     text: str | None
     emails: list[EmailData]
     total: int
+
+
+class EmailMetadata(BaseModel):
+    uid: str
+    subject: str
+    sender: str
+    recipients: list[str]
+    date: datetime
+    flags: list[str]
+    size: int
+    has_attachments: bool
+    is_read: bool = False
+    is_flagged: bool = False
+    is_answered: bool = False
+
+    @classmethod
+    def from_email_metadata_dict(cls, data: dict[str, Any]):
+        flags = data.get("flags", [])
+        # Нормализуем флаги, убирая обратные слеши для проверки
+        normalized_flags = [f.replace("\\", "") for f in flags]
+        return cls(
+            uid=data["uid"],
+            subject=data["subject"],
+            sender=data["sender"],
+            recipients=data.get("recipients", []),
+            date=data["date"],
+            flags=flags,
+            size=data["size"],
+            has_attachments=data["has_attachments"],
+            is_read="Seen" in normalized_flags,
+            is_flagged="Flagged" in normalized_flags,
+            is_answered="Answered" in normalized_flags,
+        )
+
+
+class EmailMetadataPageResponse(BaseModel):
+    page: int
+    page_size: int
+    before: datetime | None
+    since: datetime | None
+    subject: str | None
+    from_address: str | None
+    to_address: str | None
+    folder: str | None
+    emails: list[EmailMetadata]
+    total: int
