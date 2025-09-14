@@ -16,6 +16,7 @@ class EmailData(BaseModel):
     is_read: bool
     is_flagged: bool
     is_answered: bool
+    folder: str | None = None
 
     @classmethod
     def from_email(cls, email: dict[str, Any]):
@@ -32,6 +33,7 @@ class EmailData(BaseModel):
             is_read="Seen" in flags,
             is_flagged="Flagged" in flags,
             is_answered="Answered" in flags,
+            folder=email.get("folder"),
         )
 
 

@@ -1252,3 +1252,93 @@ class ClassicEmailHandler(EmailHandler):
             emails=paginated_metadata,
             total=total_count,
         )
+
+    async def get_emails_all_folders(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        body: str | None = None,
+        text: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+        output_format: str = "html",
+        truncate_body: int | None = None,
+    ) -> EmailPageResponse:
+        """Get paginated emails from all folders with body content."""
+        # Get list of all folders
+        folders = await self.list_folders("*")
+
+        # Collect emails from all folders
+        all_emails_list = []
+        total_count = 0
+
+        # Get emails from each folder
+        for folder_info in folders:
+            folder_name = folder_info["name"]
+            # Skip folders that can't be selected
+            if not folder_info.get("can_select", True):
+                continue
+
+            try:
+                # Get emails for this folder
+                folder_emails = await self.get_emails(
+                    page=1,  # Get first page from each folder
+                    page_size=page_size * 10,  # Get more items per folder to ensure we have enough
+                    before=before,
+                    since=since,
+                    subject=subject,
+                    body=body,
+                    text=text,
+                    from_address=from_address,
+                    to_address=to_address,
+                    order=order,
+                    unread_only=unread_only,
+                    flagged_only=flagged_only,
+                    output_format=output_format,
+                    truncate_body=truncate_body,
+                    folder=folder_name,
+                )
+
+                # Add folder information to each email
+                for email in folder_emails.emails:
+                    # Add folder information as a new attribute
+                    email.folder = folder_name
+
+                all_emails_list.extend(folder_emails.emails)
+                total_count += folder_emails.total
+            except Exception as e:
+                # Log error but continue with other folders
+                logger.warning(f"Failed to get emails from folder {folder_name}: {e}")
+                continue
+
+        # Sort all emails by date according to order parameter
+        if order == "desc":
+            all_emails_list.sort(key=lambda x: x.date, reverse=True)
+        else:
+            all_emails_list.sort(key=lambda x: x.date)
+
+        # Apply pagination to the combined results
+        start_idx = (page - 1) * page_size
+        end_idx = start_idx + page_size
+        paginated_emails = all_emails_list[start_idx:end_idx]
+
+        return EmailPageResponse(
+            page=page,
+            page_size=page_size,
+            before=before,
+            since=since,
+            subject=subject,
+            body=body,
+            text=text,
+            from_address=from_address,
+            to_address=to_address,
+            folder="ALL_FOLDERS",
+            emails=paginated_emails,
+            total=total_count,
+        )

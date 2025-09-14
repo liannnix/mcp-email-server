@@ -97,11 +97,33 @@ async def page_email(
         str | None,
         Field(
             default=None,
-            description="Email folder to search in (e.g., 'INBOX.Junk', 'INBOX.Spam'). If not specified, searches INBOX.",
+            description="Email folder to search in (e.g., 'INBOX.Junk', 'INBOX.Spam'). If not specified, searches INBOX. Use 'ALL_FOLDERS' to search in all folders.",
         ),
     ] = None,
 ) -> EmailPageResponse:
     handler = dispatch_handler(account_name)
+
+    # Handle special case for all folders
+    if folder == "ALL_FOLDERS":
+        if not hasattr(handler, "get_emails_all_folders"):
+            raise ValueError(f"Handler for account {account_name} does not support getting emails from all folders.")
+
+        return await handler.get_emails_all_folders(
+            page=page,
+            page_size=page_size,
+            before=before,
+            since=since,
+            subject=subject,
+            body=body,
+            text=text,
+            from_address=from_address,
+            to_address=to_address,
+            order=order,
+            unread_only=unread_only,
+            flagged_only=flagged_only,
+            output_format=output_format,
+            truncate_body=truncate_body,
+        )
 
     return await handler.get_emails(
         page=page,

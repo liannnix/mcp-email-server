@@ -114,3 +114,25 @@ class EmailHandler(abc.ABC):
         """
         Get email metadata from all folders without body content
         """
+
+    @abc.abstractmethod
+    async def get_emails_all_folders(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        body: str | None = None,
+        text: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+        output_format: str = "html",
+        truncate_body: int | None = None,
+    ) -> "EmailPageResponse":
+        """
+        Get emails from all folders with body content
+        """
