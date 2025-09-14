@@ -96,3 +96,21 @@ class EmailHandler(abc.ABC):
         """
         Replace all flags on emails
         """
+
+    @abc.abstractmethod
+    async def get_emails_metadata_all_folders(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+    ) -> "EmailMetadataPageResponse":
+        """
+        Get email metadata from all folders without body content
+        """

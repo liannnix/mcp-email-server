@@ -1172,3 +1172,83 @@ class ClassicEmailHandler(EmailHandler):
     async def replace_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Replace all flags on emails."""
         return await self.incoming_client.replace_flags(uids, flags, silent)
+
+    async def get_emails_metadata_all_folders(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+    ) -> EmailMetadataPageResponse:
+        """Get paginated email metadata from all folders without body content."""
+        # Get list of all folders
+        folders = await self.list_folders("*")
+
+        # Collect metadata from all folders
+        all_metadata_list = []
+        total_count = 0
+
+        # Get metadata from each folder
+        for folder_info in folders:
+            folder_name = folder_info["name"]
+            # Skip folders that can't be selected
+            if not folder_info.get("can_select", True):
+                continue
+
+            try:
+                # Get metadata for this folder
+                folder_metadata = await self.get_emails_metadata(
+                    page=1,  # Get first page from each folder
+                    page_size=page_size * 10,  # Get more items per folder to ensure we have enough
+                    before=before,
+                    since=since,
+                    subject=subject,
+                    from_address=from_address,
+                    to_address=to_address,
+                    order=order,
+                    unread_only=unread_only,
+                    flagged_only=flagged_only,
+                    folder=folder_name,
+                )
+
+                # Add folder information to each email
+                for email_meta in folder_metadata.emails:
+                    # Add folder information as a new attribute
+                    email_meta.folder = folder_name
+
+                all_metadata_list.extend(folder_metadata.emails)
+                total_count += folder_metadata.total
+            except Exception as e:
+                # Log error but continue with other folders
+                logger.warning(f"Failed to get metadata from folder {folder_name}: {e}")
+                continue
+
+        # Sort all emails by date according to order parameter
+        if order == "desc":
+            all_metadata_list.sort(key=lambda x: x.date, reverse=True)
+        else:
+            all_metadata_list.sort(key=lambda x: x.date)
+
+        # Apply pagination to the combined results
+        start_idx = (page - 1) * page_size
+        end_idx = start_idx + page_size
+        paginated_metadata = all_metadata_list[start_idx:end_idx]
+
+        return EmailMetadataPageResponse(
+            page=page,
+            page_size=page_size,
+            before=before,
+            since=since,
+            subject=subject,
+            from_address=from_address,
+            to_address=to_address,
+            folder="ALL_FOLDERS",
+            emails=paginated_metadata,
+            total=total_count,
+        )

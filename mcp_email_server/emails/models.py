@@ -59,6 +59,7 @@ class EmailMetadata(BaseModel):
     is_read: bool = False
     is_flagged: bool = False
     is_answered: bool = False
+    folder: str | None = None
 
     @classmethod
     def from_email_metadata_dict(cls, data: dict[str, Any]):
@@ -77,6 +78,7 @@ class EmailMetadata(BaseModel):
             is_read="Seen" in normalized_flags,
             is_flagged="Flagged" in normalized_flags,
             is_answered="Answered" in normalized_flags,
+            folder=data.get("folder"),
         )
 
 
