@@ -44,7 +44,12 @@ async def mock_handler(mock_email_client):
 class TestEmailMetadata:
     @pytest.mark.asyncio
     async def test_get_emails_metadata_empty(self, mock_handler):
-        mock_handler.incoming_client.get_emails_metadata_stream.return_value = AsyncMock().__aiter__([])
+        # Create an async iterator that yields nothing
+        async def empty_stream():
+            return
+            yield  # This makes it an async generator
+
+        mock_handler.incoming_client.get_emails_metadata_stream.return_value = empty_stream()
         mock_handler.incoming_client.get_email_count.return_value = 0
 
         result = await mock_handler.get_emails_metadata()
@@ -68,7 +73,12 @@ class TestEmailMetadata:
             "size": 1024,
             "has_attachments": False,
         }
-        mock_handler.incoming_client.get_emails_metadata_stream.return_value = AsyncMock().__aiter__([mock_metadata])
+
+        # Create an async iterator that yields the mock metadata
+        async def mock_stream():
+            yield mock_metadata
+
+        mock_handler.incoming_client.get_emails_metadata_stream.return_value = mock_stream()
         mock_handler.incoming_client.get_email_count.return_value = 1
 
         result = await mock_handler.get_emails_metadata()
@@ -83,7 +93,12 @@ class TestEmailMetadata:
 
     @pytest.mark.asyncio
     async def test_get_emails_metadata_pagination(self, mock_handler):
-        mock_handler.incoming_client.get_emails_metadata_stream.return_value = AsyncMock().__aiter__([])
+        # Create an async iterator that yields nothing
+        async def empty_stream():
+            return
+            yield  # This makes it an async generator
+
+        mock_handler.incoming_client.get_emails_metadata_stream.return_value = empty_stream()
         mock_handler.incoming_client.get_email_count.return_value = 50
 
         result = await mock_handler.get_emails_metadata(page=2, page_size=10)

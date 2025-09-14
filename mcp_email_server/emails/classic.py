@@ -152,6 +152,69 @@ class EmailClient:
             async with self.imap_connection() as imap:
                 return await _fetch_and_parse(imap)
 
+    def _parse_email_data(
+        self, raw_email: bytes, uid: str, flags: list[str], output_format: str, truncate_body: int | None
+    ) -> dict[str, Any]:
+        """Parse raw email data into structured format."""
+        from email.parser import BytesParser
+
+        # Parse the email
+        parser = BytesParser()
+        email_message = parser.parsebytes(raw_email)
+
+        # Extract headers
+        subject, sender, date = self._parse_email_headers(email_message)
+
+        # Extract recipients (To, Cc)
+        to = email_message.get("To", "")
+        cc = email_message.get("Cc", "")
+        recipients = []
+        from email.utils import getaddresses
+
+        if to:
+            recipients.extend([addr[1] for addr in getaddresses([to])])
+        if cc:
+            recipients.extend([addr[1] for addr in getaddresses([cc])])
+
+        # Extract content
+        if email_message.is_multipart():
+            content, content_type, attachments = self._extract_multipart_content(email_message)
+        else:
+            content, content_type = self._extract_single_part_content(email_message)
+            attachments = []
+
+        # Truncate body if needed
+        if truncate_body and len(content) > truncate_body:
+            content = content[:truncate_body] + "..."
+
+        # Determine final body format
+        body_format = "text/plain"
+        if output_format == "html":
+            # Prefer HTML if available, otherwise keep text
+            if content_type == "text/html":
+                body_format = "text/html"
+            elif content_type == "text/plain":
+                # For plain text in HTML output, we keep it as plain text unless conversion is explicitly needed
+                # or we could convert it to HTML if needed, but for now let's keep it simple
+                body_format = "text/plain"
+        elif output_format == "markdown":
+            # Leave as is for markdown
+            body_format = content_type
+
+        return {
+            "uid": uid,
+            "subject": subject,
+            "from": sender,
+            "to": to,
+            "cc": cc,
+            "recipients": recipients,
+            "date": date,
+            "body": content,
+            "body_format": body_format,
+            "attachments": attachments,
+            "flags": flags,
+        }
+
     def _parse_email_headers(self, email_message) -> tuple[str, str, datetime]:
         """Extract email headers and parse date."""
         subject = email_message.get("Subject", "")
@@ -261,7 +324,7 @@ class EmailClient:
 
                     flags_match = re.search(r"FLAGS\s*\(([^)]*)\)", line_str)
                     if flags_match:
-                        flags = [f.strip() for f in flags_match.group(1).split()]
+                        flags = [f.strip().replace("\\", "") for f in flags_match.group(1).split()]
                     break
 
             # Extract headers (find the HEADER part)
@@ -406,6 +469,14 @@ class EmailClient:
 
             # Parse UIDs
             message_ids = messages[0].split()
+
+            # Sort UIDs numerically to ensure correct order
+            try:
+                message_ids = sorted(message_ids, key=lambda x: int(x.decode("utf-8") if isinstance(x, bytes) else x))
+            except (ValueError, TypeError):
+                # If sorting fails, continue with original order
+                logger.warning("Failed to sort message IDs numerically")
+
             if order == "desc":
                 message_ids.reverse()
 
@@ -413,7 +484,7 @@ class EmailClient:
             end = start + page_size
 
             for message_id in message_ids[start:end]:
-                uid = message_id.decode("utf-8")
+                uid = message_id.decode("utf-8") if isinstance(message_id, bytes) else message_id
                 metadata = await self._get_email_metadata(imap, uid)
                 if metadata:
                     yield metadata
@@ -489,6 +560,14 @@ class EmailClient:
                     logger.error(f"Invalid IMAP search response (expected UIDs): {messages[0]}")
                     logger.error(f"Search criteria that triggered this: {search_criteria}")
                     message_ids = []
+
+            # Sort UIDs numerically to ensure correct order
+            try:
+                message_ids = sorted(message_ids, key=lambda x: int(x.decode("utf-8") if isinstance(x, bytes) else x))
+            except (ValueError, TypeError):
+                # If sorting fails, continue with original order
+                logger.warning("Failed to sort message IDs numerically")
+
             start = (page - 1) * page_size
             end = start + page_size
 
@@ -499,7 +578,7 @@ class EmailClient:
             for _, message_id in enumerate(message_ids[start:end]):
                 try:
                     # Convert message_id from bytes to string
-                    message_id_str = message_id.decode("utf-8")
+                    message_id_str = message_id.decode("utf-8") if isinstance(message_id, bytes) else message_id
 
                     # Use unified get_single_email method with shared IMAP connection
                     email_data = await self.get_single_email(message_id_str, output_format, truncate_body, imap=imap)
