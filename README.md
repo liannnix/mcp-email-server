@@ -97,6 +97,30 @@ When file logging is enabled:
 - Logs older than the retention period are automatically deleted
 - The log directory is created automatically if it doesn't exist
 
+### SSL Certificate Verification
+
+By default, SSL certificate verification is enabled for both IMAP and SMTP connections.
+You can disable certificate verification using environment variables:
+
+- `MCP_EMAIL_SERVER_IMAP_VERIFY_SSL=false` - Disable IMAP certificate verification
+- `MCP_EMAIL_SERVER_SMTP_VERIFY_SSL=false` - Disable SMTP certificate verification
+
+Or in the TOML configuration:
+
+```toml
+[[emails]]
+account_name = "test"
+# ... other settings
+
+[emails.incoming]
+verify_ssl = false  # Disable certificate verification
+
+[emails.outgoing]
+verify_ssl = false  # Disable certificate verification
+```
+
+**Warning**: Disabling SSL certificate verification reduces security and should only be used for testing or with trusted internal servers.
+
 ## Development
 
 This project is managed using [uv](https://github.com/ai-zerolab/uv).
