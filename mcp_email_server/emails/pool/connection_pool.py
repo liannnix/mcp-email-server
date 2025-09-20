@@ -1,0 +1,101 @@
+"""Пул для переиспользования IMAP соединений"""
+
+import asyncio
+from collections import deque
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import aioimaplib
+from loguru import logger
+
+
+class IMAPConnectionPool:
+    """Пул для переиспользования IMAP соединений"""
+
+    def __init__(self, max_connections: int = 5, timeout: int = 30):
+        self.max_connections = max_connections
+        self.timeout = timeout
+        self._connections: deque[aioimaplib.IMAP4_SSL] = deque()
+        self._semaphore = asyncio.Semaphore(max_connections)
+        self._lock = asyncio.Lock()
+
+    @asynccontextmanager
+    async def get_connection(
+        self, host: str, port: int, username: str, password: str
+    ) -> AsyncGenerator[aioimaplib.IMAP4_SSL, None]:
+        """Получить соединение из пула или создать новое"""
+        try:
+            async with asyncio.timeout(self.timeout):
+                async with self._semaphore:
+                    connection = await self._acquire_connection(host, port, username, password)
+                    try:
+                        yield connection
+                    finally:
+                        await self._release_connection(connection)
+        except asyncio.TimeoutError:
+            logger.error(f"Connection timeout after {self.timeout} seconds")
+            raise
+
+    async def _acquire_connection(self, host: str, port: int, username: str, password: str) -> aioimaplib.IMAP4_SSL:
+        """Получить соединение из пула или создать новое"""
+        async with self._lock:
+            if self._connections:
+                connection = self._connections.popleft()
+                try:
+                    if await self._is_connection_valid(connection):
+                        logger.debug("Reusing connection from pool")
+                        return connection
+                except Exception:
+                    logger.warning("Invalid connection in pool, creating new one")
+                    await self._close_connection(connection)
+
+        return await self._create_new_connection(host, port, username, password)
+
+    async def _release_connection(self, connection: aioimaplib.IMAP4_SSL) -> None:
+        """Вернуть соединение в пул"""
+        async with self._lock:
+            if len(self._connections) < self.max_connections:
+                if await self._is_connection_valid(connection):
+                    self._connections.append(connection)
+                    logger.debug("Connection returned to pool")
+                else:
+                    await self._close_connection(connection)
+            else:
+                await self._close_connection(connection)
+
+    async def _create_new_connection(self, host: str, port: int, username: str, password: str) -> aioimaplib.IMAP4_SSL:
+        """Создать новое соединение"""
+        logger.debug(f"Creating new connection to {host}:{port}")
+        connection = aioimaplib.IMAP4_SSL(host=host, port=port, timeout=self.timeout)
+
+        await connection.wait_hello_from_server()
+        await connection.login(username, password)
+
+        return connection
+
+    async def _is_connection_valid(self, connection: aioimaplib.IMAP4_SSL) -> bool:
+        """Проверить валидность соединения"""
+        try:
+            response = await connection.noop()
+            return response.result == "OK"
+        except Exception:
+            return False
+
+    async def _close_connection(self, connection: aioimaplib.IMAP4_SSL) -> None:
+        """Закрыть соединение"""
+        try:
+            await connection.logout()
+        except Exception as e:
+            logger.debug(f"Error during logout: {e}")
+        finally:
+            try:
+                connection.close()
+            except Exception as e:
+                logger.debug(f"Error closing connection: {e}")
+
+    async def close_all(self) -> None:
+        """Закрыть все соединения в пуле"""
+        async with self._lock:
+            while self._connections:
+                connection = self._connections.popleft()
+                await self._close_connection(connection)

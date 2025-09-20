@@ -11,8 +11,11 @@ import aioimaplib
 import aiosmtplib
 
 from mcp_email_server.config import EmailServer, EmailSettings
+from mcp_email_server.config.performance import PerformanceConfig
 from mcp_email_server.emails import EmailHandler
 from mcp_email_server.emails.models import EmailData, EmailMetadata, EmailMetadataPageResponse, EmailPageResponse
+from mcp_email_server.emails.parallel import ParallelFolderProcessor
+from mcp_email_server.emails.pool.connection_pool import IMAPConnectionPool
 from mcp_email_server.log import logger
 
 
@@ -38,43 +41,68 @@ class EmailClient:
         self.smtp_start_tls = self.email_server.start_ssl
         self.smtp_verify_ssl = self.email_server.verify_ssl
 
+        # Performance optimization components
+        self.performance_config = PerformanceConfig()
+        self.connection_pool = IMAPConnectionPool(**self.performance_config.get_connection_pool_config())
+        self.parallel_processor = ParallelFolderProcessor(**self.performance_config.get_parallel_processor_config())
+
     @asynccontextmanager
     async def imap_connection(self, select_folder: str = "INBOX"):
-        """Reusable IMAP connection context manager"""
-        imap = self.imap_class(self.email_server.host, self.email_server.port, ssl_context=self.imap_ssl_context)
-        try:
-            # Establish connection
-            await imap._client_task
-            await imap.wait_hello_from_server()
+        """Reusable IMAP connection context manager with connection pool support"""
+        if self.performance_config.connection_pool_enabled:
+            # Use connection pool
+            async with self.connection_pool.get_connection(
+                self.email_server.host, self.email_server.port, self.email_server.user_name, self.email_server.password
+            ) as imap:
+                # Select folder if specified
+                if select_folder:
+                    logger.debug(f"Selecting IMAP folder: {select_folder}")
+                    select_result = await imap.select(select_folder)
 
-            # Login
-            await imap.login(self.email_server.user_name, self.email_server.password)
+                    # Verify the folder was actually selected
+                    if hasattr(select_result, "result") and select_result.result == "OK":
+                        logger.debug(f"Successfully selected folder: {select_folder}")
+                    else:
+                        logger.error(f"Failed to select folder {select_folder}: {select_result}")
+                        raise ValueError(f"Failed to select folder {select_folder}")
 
-            # Optional IMAP ID for compatibility
+                yield imap
+        else:
+            # Fallback to original implementation
+            imap = self.imap_class(self.email_server.host, self.email_server.port, ssl_context=self.imap_ssl_context)
             try:
-                await imap.id(name="mcp-email-server", version="1.0.0")
-            except Exception as e:
-                logger.warning(f"IMAP ID command failed: {e!s}")
+                # Establish connection
+                await imap._client_task
+                await imap.wait_hello_from_server()
 
-            # Select folder if specified
-            if select_folder:
-                logger.debug(f"Selecting IMAP folder: {select_folder}")
-                select_result = await imap.select(select_folder)
+                # Login
+                await imap.login(self.email_server.user_name, self.email_server.password)
 
-                # Verify the folder was actually selected
-                if hasattr(select_result, "result") and select_result.result == "OK":
-                    logger.debug(f"Successfully selected folder: {select_folder}")
-                else:
-                    logger.error(f"Failed to select folder {select_folder}: {select_result}")
-                    raise ValueError(f"Failed to select folder {select_folder}")
+                # Optional IMAP ID for compatibility
+                try:
+                    await imap.id(name="mcp-email-server", version="1.0.0")
+                except Exception as e:
+                    logger.warning(f"IMAP ID command failed: {e!s}")
 
-            yield imap
+                # Select folder if specified
+                if select_folder:
+                    logger.debug(f"Selecting IMAP folder: {select_folder}")
+                    select_result = await imap.select(select_folder)
 
-        finally:
-            try:
-                await imap.logout()
-            except Exception as e:
-                logger.info(f"Error during logout: {e}")
+                    # Verify the folder was actually selected
+                    if hasattr(select_result, "result") and select_result.result == "OK":
+                        logger.debug(f"Successfully selected folder: {select_folder}")
+                    else:
+                        logger.error(f"Failed to select folder {select_folder}: {select_result}")
+                        raise ValueError(f"Failed to select folder {select_folder}")
+
+                yield imap
+
+            finally:
+                try:
+                    await imap.logout()
+                except Exception as e:
+                    logger.info(f"Error during logout: {e}")
 
     async def _fetch_email_data(
         self, imap, identifier: str, by_uid: bool = True, include_flags: bool = True
@@ -108,7 +136,9 @@ class EmailClient:
                         logger.debug(f"Format {fetch_format} returned OK but no content extracted")
                         logger.debug(f"Response lines: {len(response.lines)}")
                         for i, line in enumerate(response.lines):
-                            logger.debug(f"Line {i}: {type(line).__name__}, length: {len(line) if hasattr(line, '__len__') else 'N/A'}")
+                            logger.debug(
+                                f"Line {i}: {type(line).__name__}, length: {len(line) if hasattr(line, '__len__') else 'N/A'}"
+                            )
 
             except Exception as e:
                 logger.debug(f"Fetch format {fetch_format} failed: {e}")
@@ -134,7 +164,11 @@ class EmailClient:
                 break
 
         # Find email content - try index 1 first (typical location for email content)
-        if len(response_lines) > 1 and isinstance(response_lines[1], (bytes, bytearray)) and len(response_lines[1]) > 100:
+        if (
+            len(response_lines) > 1
+            and isinstance(response_lines[1], (bytes, bytearray))
+            and len(response_lines[1]) > 100
+        ):
             # Check if this is actually email content (not a protocol response)
             if isinstance(response_lines[1], bytes) and b"FETCH" in response_lines[1]:
                 # This is a protocol response, not email content
@@ -142,7 +176,7 @@ class EmailClient:
             else:
                 # This is likely the email content
                 raw_email = bytes(response_lines[1]) if isinstance(response_lines[1], bytearray) else response_lines[1]
-        
+
         # If not found at index 1, search through all items
         if raw_email is None:
             for item in response_lines:
@@ -271,7 +305,9 @@ class EmailClient:
         except UnicodeDecodeError:
             return body_part.decode("utf-8", errors="replace")
 
-    def _process_email_part(self, part, html_part: str, text_part: str, attachments: list[str]) -> tuple[str, str]:
+    def _process_email_part(
+        self, part, html_part: str, text_part: str, attachments: list[dict[str, Any]]
+    ) -> tuple[str, str]:
         """Process a single email part and return updated html/text content."""
         part_content_type = part.get_content_type()
         content_disposition = str(part.get("Content-Disposition", ""))
@@ -292,11 +328,11 @@ class EmailClient:
 
         return html_part, text_part
 
-    def _extract_multipart_content(self, email_message) -> tuple[str, str, list[str]]:
+    def _extract_multipart_content(self, email_message) -> tuple[str, str, list[dict[str, Any]]]:
         """Extract content and attachments from multipart email."""
         html_part = ""
         text_part = ""
-        attachments = []
+        attachments: list[dict[str, Any]] = []
 
         for part in email_message.walk():
             html_part, text_part = self._process_email_part(part, html_part, text_part, attachments)
@@ -497,7 +533,7 @@ class EmailClient:
                 return
 
             # Parse UIDs
-            message_ids = messages[0].split()
+            message_ids: list[bytes | str] = messages[0].split()
 
             # Sort UIDs numerically to ensure correct order
             try:
@@ -742,7 +778,7 @@ class EmailClient:
             pattern: IMAP folder pattern. Use "*" for all folders including subfolders,
                     specific patterns for filtered results.
         """
-        async with self.imap_connection(select_folder=None) as imap:
+        async with self.imap_connection(select_folder="") as imap:
             # List folders matching pattern
             # list() expects reference_name and mailbox_pattern
             _, folders = await imap.list('""', pattern)
@@ -807,7 +843,7 @@ class EmailClient:
     async def create_folder_if_needed(self, folder_name: str) -> bool:
         """Create a folder if it doesn't exist."""
         try:
-            async with self.imap_connection(select_folder=None) as imap:
+            async with self.imap_connection(select_folder="") as imap:
                 # Check if folder exists
                 _, existing = await imap.list('""', folder_name)
                 if existing and len(existing) > 0:
@@ -1047,6 +1083,11 @@ class EmailClient:
 
             await smtp.send_message(msg, recipients=all_recipients)
 
+    async def close(self) -> None:
+        """Close all connections and cleanup resources"""
+        if self.performance_config.connection_pool_enabled:
+            await self.connection_pool.close_all()
+
 
 class ClassicEmailHandler(EmailHandler):
     def __init__(self, email_settings: EmailSettings):
@@ -1056,6 +1097,9 @@ class ClassicEmailHandler(EmailHandler):
             email_settings.outgoing,
             sender=f"{email_settings.full_name} <{email_settings.email_address}>",
         )
+        # Performance configuration
+        self.performance_config = PerformanceConfig()
+        self.parallel_processor = ParallelFolderProcessor(**self.performance_config.get_parallel_processor_config())
 
     async def get_emails(
         self,
@@ -1122,9 +1166,6 @@ class ClassicEmailHandler(EmailHandler):
             subject=subject,
             body=body,
             text=text,
-            from_address=from_address,
-            to_address=to_address,
-            folder=folder,
             emails=email_list,
             total=total,
         )
@@ -1203,6 +1244,11 @@ class ClassicEmailHandler(EmailHandler):
         """Replace all flags on emails."""
         return await self.incoming_client.replace_flags(uids, flags, silent)
 
+    async def close(self) -> None:
+        """Close all connections and cleanup resources"""
+        await self.incoming_client.close()
+        # Outgoing client uses SMTP which doesn't need persistent connections
+
     async def get_emails_metadata_all_folders(
         self,
         page: int = 1,
@@ -1220,44 +1266,66 @@ class ClassicEmailHandler(EmailHandler):
         # Get list of all folders
         folders = await self.list_folders("*")
 
-        # Collect metadata from all folders
+        # Filter selectable folders
+        selectable_folders = [folder_info["name"] for folder_info in folders if folder_info.get("can_select", True)]
+
+        if self.performance_config.parallel_processing_enabled:
+            # Use parallel processing
+            results: list[
+                tuple[list[EmailMetadata], int] | Exception
+            ] = await self.parallel_processor.process_folders_parallel(
+                selectable_folders,
+                self._get_folder_metadata_batch,
+                before=before,
+                since=since,
+                subject=subject,
+                from_address=from_address,
+                to_address=to_address,
+                order=order,
+                unread_only=unread_only,
+                flagged_only=flagged_only,
+                batch_size=page_size * 5,  # Get more items for better pagination
+            )
+        else:
+            # Fallback to sequential processing
+            sequential_results: list[tuple[list[EmailMetadata], int] | Exception] = []
+            for folder_name in selectable_folders:
+                try:
+                    result = await self._get_folder_metadata_batch(
+                        folder_name,
+                        before=before,
+                        since=since,
+                        subject=subject,
+                        from_address=from_address,
+                        to_address=to_address,
+                        order=order,
+                        unread_only=unread_only,
+                        flagged_only=flagged_only,
+                        batch_size=page_size * 5,
+                    )
+                    sequential_results.append(result)
+                except Exception as e:
+                    logger.warning(f"Failed to get metadata from folder {folder_name}: {e}")
+                    sequential_results.append(([], 0))
+
+        # Process results
         all_metadata_list = []
         total_count = 0
 
-        # Get metadata from each folder
-        for folder_info in folders:
-            folder_name = folder_info["name"]
-            # Skip folders that can't be selected
-            if not folder_info.get("can_select", True):
-                continue
+        # Combine results from both approaches
+        all_results = results if self.performance_config.parallel_processing_enabled else sequential_results
 
-            try:
-                # Get metadata for this folder
-                folder_metadata = await self.get_emails_metadata(
-                    page=1,  # Get first page from each folder
-                    page_size=page_size * 10,  # Get more items per folder to ensure we have enough
-                    before=before,
-                    since=since,
-                    subject=subject,
-                    from_address=from_address,
-                    to_address=to_address,
-                    order=order,
-                    unread_only=unread_only,
-                    flagged_only=flagged_only,
-                    folder=folder_name,
-                )
+        for result in all_results:
+            if isinstance(result, Exception):
+                continue  # Skip failed folders
+            else:
+                # Use cast to help mypy understand the type
+                from typing import cast
 
-                # Add folder information to each email
-                for email_meta in folder_metadata.emails:
-                    # Add folder information as a new attribute
-                    email_meta.folder = folder_name
-
-                all_metadata_list.extend(folder_metadata.emails)
-                total_count += folder_metadata.total
-            except Exception as e:
-                # Log error but continue with other folders
-                logger.warning(f"Failed to get metadata from folder {folder_name}: {e}")
-                continue
+                result_tuple = cast(tuple[list[EmailMetadata], int], result)
+                folder_emails, folder_total = result_tuple
+                all_metadata_list.extend(folder_emails)
+                total_count += folder_total
 
         # Sort all emails by date according to order parameter
         if order == "desc":
@@ -1283,92 +1351,40 @@ class ClassicEmailHandler(EmailHandler):
             total=total_count,
         )
 
-    async def get_emails_all_folders(
+    async def _get_folder_metadata_batch(
         self,
-        page: int = 1,
-        page_size: int = 10,
+        folder_name: str,
         before: datetime | None = None,
         since: datetime | None = None,
         subject: str | None = None,
-        body: str | None = None,
-        text: str | None = None,
         from_address: str | None = None,
         to_address: str | None = None,
         order: str = "desc",
         unread_only: bool = False,
         flagged_only: bool = False,
-        output_format: str = "html",
-        truncate_body: int | None = None,
-    ) -> EmailPageResponse:
-        """Get paginated emails from all folders with body content."""
-        # Get list of all folders
-        folders = await self.list_folders("*")
+        batch_size: int = 50,
+    ) -> tuple[list[EmailMetadata], int]:
+        """Get metadata batch from a single folder"""
+        try:
+            folder_metadata = await self.get_emails_metadata(
+                page=1,
+                page_size=batch_size,
+                before=before,
+                since=since,
+                subject=subject,
+                from_address=from_address,
+                to_address=to_address,
+                order=order,
+                unread_only=unread_only,
+                flagged_only=flagged_only,
+                folder=folder_name,
+            )
 
-        # Collect emails from all folders
-        all_emails_list = []
-        total_count = 0
+            # Add folder information to each email
+            for email_meta in folder_metadata.emails:
+                email_meta.folder = folder_name
 
-        # Get emails from each folder
-        for folder_info in folders:
-            folder_name = folder_info["name"]
-            # Skip folders that can't be selected
-            if not folder_info.get("can_select", True):
-                continue
-
-            try:
-                # Get emails for this folder
-                folder_emails = await self.get_emails(
-                    page=1,  # Get first page from each folder
-                    page_size=page_size * 10,  # Get more items per folder to ensure we have enough
-                    before=before,
-                    since=since,
-                    subject=subject,
-                    body=body,
-                    text=text,
-                    from_address=from_address,
-                    to_address=to_address,
-                    order=order,
-                    unread_only=unread_only,
-                    flagged_only=flagged_only,
-                    output_format=output_format,
-                    truncate_body=truncate_body,
-                    folder=folder_name,
-                )
-
-                # Add folder information to each email
-                for email in folder_emails.emails:
-                    # Add folder information as a new attribute
-                    email.folder = folder_name
-
-                all_emails_list.extend(folder_emails.emails)
-                total_count += folder_emails.total
-            except Exception as e:
-                # Log error but continue with other folders
-                logger.warning(f"Failed to get emails from folder {folder_name}: {e}")
-                continue
-
-        # Sort all emails by date according to order parameter
-        if order == "desc":
-            all_emails_list.sort(key=lambda x: x.date, reverse=True)
-        else:
-            all_emails_list.sort(key=lambda x: x.date)
-
-        # Apply pagination to the combined results
-        start_idx = (page - 1) * page_size
-        end_idx = start_idx + page_size
-        paginated_emails = all_emails_list[start_idx:end_idx]
-
-        return EmailPageResponse(
-            page=page,
-            page_size=page_size,
-            before=before,
-            since=since,
-            subject=subject,
-            body=body,
-            text=text,
-            from_address=from_address,
-            to_address=to_address,
-            folder="ALL_FOLDERS",
-            emails=paginated_emails,
-            total=total_count,
-        )
+            return (folder_metadata.emails, folder_metadata.total)
+        except Exception as e:
+            logger.warning(f"Failed to get metadata from folder {folder_name}: {e}")
+            return ([], 0)
