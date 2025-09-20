@@ -28,6 +28,7 @@ dependencies = [
     "pydantic-settings[toml]>=2.8.0",
     "tomli-w>=1.2.0",
     "typer>=0.15.1",
+    "rich>=13.0.0",
 ]
 
 [project.scripts]

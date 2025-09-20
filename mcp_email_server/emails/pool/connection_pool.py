@@ -12,9 +12,10 @@ from loguru import logger
 class IMAPConnectionPool:
     """Пул для переиспользования IMAP соединений"""
 
-    def __init__(self, max_connections: int = 5, timeout: int = 30):
+    def __init__(self, max_connections: int = 5, timeout: int = 30, ssl_context=None):
         self.max_connections = max_connections
         self.timeout = timeout
+        self.ssl_context = ssl_context
         self._connections: deque[aioimaplib.IMAP4_SSL] = deque()
         self._semaphore = asyncio.Semaphore(max_connections)
         self._lock = asyncio.Lock()
@@ -65,10 +66,19 @@ class IMAPConnectionPool:
     async def _create_new_connection(self, host: str, port: int, username: str, password: str) -> aioimaplib.IMAP4_SSL:
         """Создать новое соединение"""
         logger.debug(f"Creating new connection to {host}:{port}")
-        connection = aioimaplib.IMAP4_SSL(host=host, port=port, timeout=self.timeout)
 
-        await connection.wait_hello_from_server()
-        await connection.login(username, password)
+        # Use SSL context if provided
+        connection = aioimaplib.IMAP4_SSL(host=host, port=port, timeout=self.timeout, ssl_context=self.ssl_context)
+
+        # Wait for connection to be established
+        await connection._client_task
+        # Give server time to send greeting
+        await asyncio.sleep(0.5)
+
+        # Login
+        response = await connection.login(username, password)
+        if response.result != "OK":
+            raise ConnectionError(f"Login failed: {response}")
 
         return connection
 
