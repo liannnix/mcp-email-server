@@ -43,6 +43,37 @@ def decode_mime_header(header: str) -> str:
             return header
     return header
 
+
+def is_valid_folder_name(name: str) -> bool:
+    """Check if folder name is valid and not an IMAP artifact."""
+    if not name or not isinstance(name, str):
+        return False
+    
+    # Skip IMAP completion messages and artifacts
+    invalid_patterns = [
+        'completed', 'list completed', 'ok', 'bye', 'bad', 'no',
+        'secs', 'seconds', 'select', 'fetch', 'search', 'uid',
+        'status', 'expunge', 'copy', 'move', 'create', 'delete',
+        'rename', 'subscribe', 'unsubscribe', 'append', 'check',
+        'close', 'examine', 'idle', 'namespace', 'xlist'
+    ]
+    
+    name_lower = name.lower()
+    
+    # Check for IMAP command artifacts
+    if any(pattern in name_lower for pattern in invalid_patterns):
+        return False
+    
+    # Check for invalid characters
+    if any(c in name for c in ['(', ')', '[', ']', '{', '}', '"', "'", '=', '?', '*', '%']):
+        return False
+    
+    # Check for numeric-only or very short names
+    if name.isdigit() or len(name.strip()) < 2:
+        return False
+    
+    return True
+
 from mcp_email_server.config import EmailServer, EmailSettings
 from mcp_email_server.config_perf.performance import PerformanceConfig
 from mcp_email_server.emails import EmailHandler
@@ -847,36 +878,39 @@ class EmailClient:
                         # Remove quotes from delimiter and name if present
                         delimiter = delimiter.strip('"')
                         name = name.strip('"')
-                        folder_info.append({
-                            "name": name,
-                            "delimiter": delimiter,
-                            "flags": flags.split() if flags else [],
-                            "can_select": "\\Noselect" not in flags,
-                        })
+                        if is_valid_folder_name(name):
+                            folder_info.append({
+                                "name": name,
+                                "delimiter": delimiter,
+                                "flags": flags.split() if flags else [],
+                                "can_select": "\\Noselect" not in flags,
+                            })
                         continue
 
                     # Try pattern 2: (flags) "delimiter" "folder name"
                     match = re.match(r'\(([^)]*)\)\s+"([^"]+)"\s+"([^"]+)"', folder_str)
                     if match:
                         flags, delimiter, name = match.groups()
-                        folder_info.append({
-                            "name": name,
-                            "delimiter": delimiter,
-                            "flags": flags.split() if flags else [],
-                            "can_select": "\\Noselect" not in flags,
-                        })
+                        if is_valid_folder_name(name):
+                            folder_info.append({
+                                "name": name,
+                                "delimiter": delimiter,
+                                "flags": flags.split() if flags else [],
+                                "can_select": "\\Noselect" not in flags,
+                            })
                         continue
 
                     # Fallback: extract last part as folder name
                     parts = folder_str.split()
                     if len(parts) >= 3:
                         name = parts[-1].strip('"')
-                        folder_info.append({
-                            "name": name,
-                            "delimiter": "/",
-                            "flags": [],
-                            "can_select": True,
-                        })
+                        if is_valid_folder_name(name):
+                            folder_info.append({
+                                "name": name,
+                                "delimiter": "/",
+                                "flags": [],
+                                "can_select": True,
+                            })
 
             # Get folder statistics for selectable folders
             for folder in folder_info:
