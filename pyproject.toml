@@ -115,6 +115,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101", "S106", "SIM117"]
+"scripts/*" = ["S101", "E722", "C901"]
 
 [tool.ruff.format]
 preview = true

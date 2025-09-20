@@ -1315,7 +1315,7 @@ class ClassicEmailHandler(EmailHandler):
         # Combine results from both approaches
         all_results: list[tuple[list[EmailMetadata], int] | Exception] = results if self.performance_config.parallel_processing_enabled else sequential_results
 
-        for result in all_results:  # type: ignore
+        for result in all_results:  # type: ignore[assignment]
             if isinstance(result, Exception):
                 continue  # Skip failed folders
             else:
@@ -1323,7 +1323,7 @@ class ClassicEmailHandler(EmailHandler):
                 from typing import cast
 
                 result_tuple = cast(tuple[list[EmailMetadata], int], result)
-                folder_emails, folder_total = result_tuple  # type: ignore
+                folder_emails, folder_total = result_tuple  # type: ignore[assignment]
                 all_metadata_list.extend(folder_emails)
                 total_count += folder_total
 
@@ -1430,7 +1430,7 @@ class ClassicEmailHandler(EmailHandler):
         all_emails: list[EmailData] = []
         total_count = 0
 
-        for result in all_results:  # type: ignore
+        for result in all_results:  # type: ignore[assignment]
             if isinstance(result, Exception):
                 logger.warning(f"Folder processing failed: {result}")
                 continue
