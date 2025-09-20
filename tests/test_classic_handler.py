@@ -213,3 +213,73 @@ class TestClassicEmailHandler:
 
             # Verify the client method was called correctly
             mock_move.assert_called_once_with("123", "Archive", True)
+
+
+class TestEmailClientSSLVerification:
+    """Test EmailClient SSL verification functionality."""
+
+    def test_email_client_ssl_verification_disabled(self):
+        """Test EmailClient with SSL verification disabled."""
+        from mcp_email_server.config import EmailServer
+
+        email_server = EmailServer(
+            user_name="test",
+            password="test",
+            host="example.com",
+            port=993,
+            use_ssl=True,
+            verify_ssl=False,  # Disable verification
+        )
+
+        client = EmailClient(email_server)
+
+        # Verify SSL context is created for IMAP
+        assert client.imap_ssl_context is not None
+        assert client.imap_ssl_context.check_hostname is False
+        assert client.imap_ssl_context.verify_mode == 0  # ssl.CERT_NONE
+
+        # Verify SMTP setting is stored
+        assert client.smtp_verify_ssl is False
+
+    def test_email_client_ssl_verification_enabled(self):
+        """Test EmailClient with SSL verification enabled (default)."""
+        from mcp_email_server.config import EmailServer
+
+        email_server = EmailServer(
+            user_name="test",
+            password="test",
+            host="example.com",
+            port=993,
+            use_ssl=True,
+            verify_ssl=True,  # Default behavior
+        )
+
+        client = EmailClient(email_server)
+
+        # Verify no custom SSL context for IMAP
+        assert client.imap_ssl_context is None
+
+        # Verify SMTP setting is stored
+        assert client.smtp_verify_ssl is True
+
+    def test_email_client_non_ssl_connection(self):
+        """Test EmailClient with non-SSL connection."""
+        from mcp_email_server.config import EmailServer
+
+        email_server = EmailServer(
+            user_name="test",
+            password="test",
+            host="example.com",
+            port=143,
+            use_ssl=False,  # Non-SSL connection
+            verify_ssl=False,
+        )
+
+        client = EmailClient(email_server)
+
+        # Verify no SSL context for non-SSL IMAP
+        assert client.imap_ssl_context is None
+        assert client.imap_class.__name__ == "IMAP4"
+
+        # Verify SMTP setting is still stored
+        assert client.smtp_verify_ssl is False

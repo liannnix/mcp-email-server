@@ -21,15 +21,27 @@ class EmailClient:
         self.email_server = email_server
         self.sender = sender or email_server.user_name
 
+        # IMAP: Create SSL context based on verify_ssl setting
+        self.imap_ssl_context = None
+        if self.email_server.use_ssl and not self.email_server.verify_ssl:
+            import ssl
+
+            ssl_context = ssl.create_default_context()
+            ssl_context.check_hostname = False
+            ssl_context.verify_mode = ssl.CERT_NONE
+            self.imap_ssl_context = ssl_context
+
         self.imap_class = aioimaplib.IMAP4_SSL if self.email_server.use_ssl else aioimaplib.IMAP4
 
+        # SMTP: Store verify_ssl setting
         self.smtp_use_tls = self.email_server.use_ssl
         self.smtp_start_tls = self.email_server.start_ssl
+        self.smtp_verify_ssl = self.email_server.verify_ssl
 
     @asynccontextmanager
     async def imap_connection(self, select_folder: str = "INBOX"):
         """Reusable IMAP connection context manager"""
-        imap = self.imap_class(self.email_server.host, self.email_server.port)
+        imap = self.imap_class(self.email_server.host, self.email_server.port, ssl_context=self.imap_ssl_context)
         try:
             # Establish connection
             await imap._client_task
@@ -69,24 +81,34 @@ class EmailClient:
     ) -> tuple[bytes | None, list[str]]:
         """Unified email fetching with multiple format fallbacks"""
 
-        fetch_cmd = imap.uid if by_uid else imap.fetch
+        # Use regular fetch instead of UID fetch due to server limitations
+        # Some servers don't support UID with certain fetch formats
+        fetch_cmd = imap.fetch
 
         # Determine fetch formats based on needs
         if include_flags:
-            fetch_formats = ["(BODY.PEEK[] FLAGS)", "(RFC822.PEEK FLAGS)", "(BODY[] FLAGS)", "(RFC822 FLAGS)"]
+            # For flags + content, we need to use simpler formats that the server supports
+            fetch_formats = ["BODY.PEEK[]", "RFC822", "BODY[]", "(BODY.PEEK[])"]
+            # Flags will be extracted separately if needed
         else:
             fetch_formats = ["BODY.PEEK[]", "(BODY.PEEK[])", "BODY[]", "RFC822"]
 
         # Try each format until we get content
         for fetch_format in fetch_formats:
             try:
-                response = await fetch_cmd("fetch", identifier, fetch_format)
+                response = await fetch_cmd(identifier, fetch_format)
 
                 if response and response.result == "OK" and response.lines:
                     raw_email, flags_data = self._extract_email_and_flags(response.lines)
 
                     if raw_email and len(raw_email) > 100:  # Validate content
+                        logger.debug(f"Successfully fetched email with format: {fetch_format}")
                         return raw_email, flags_data
+                    else:
+                        logger.debug(f"Format {fetch_format} returned OK but no content extracted")
+                        logger.debug(f"Response lines: {len(response.lines)}")
+                        for i, line in enumerate(response.lines):
+                            logger.debug(f"Line {i}: {type(line).__name__}, length: {len(line) if hasattr(line, '__len__') else 'N/A'}")
 
             except Exception as e:
                 logger.debug(f"Fetch format {fetch_format} failed: {e}")
@@ -111,13 +133,20 @@ class EmailClient:
                     logger.debug(f"Parsed flags from '{flags_str}' -> {flags_data}")
                 break
 
-        # Find email content - try index 1 first (typical location)
-        if len(response_lines) > 1 and isinstance(response_lines[1], bytearray):
-            raw_email = bytes(response_lines[1])
-        else:
-            # Search through all items for email content
+        # Find email content - try index 1 first (typical location for email content)
+        if len(response_lines) > 1 and isinstance(response_lines[1], (bytes, bytearray)) and len(response_lines[1]) > 100:
+            # Check if this is actually email content (not a protocol response)
+            if isinstance(response_lines[1], bytes) and b"FETCH" in response_lines[1]:
+                # This is a protocol response, not email content
+                pass
+            else:
+                # This is likely the email content
+                raw_email = bytes(response_lines[1]) if isinstance(response_lines[1], bytearray) else response_lines[1]
+        
+        # If not found at index 1, search through all items
+        if raw_email is None:
             for item in response_lines:
-                if isinstance(item, bytes | bytearray) and len(item) > 100:
+                if isinstance(item, (bytes, bytearray)) and len(item) > 100:
                     # Skip IMAP protocol responses
                     if isinstance(item, bytes) and b"FETCH" in item:
                         continue
@@ -1005,6 +1034,7 @@ class EmailClient:
             port=self.email_server.port,
             start_tls=self.smtp_start_tls,
             use_tls=self.smtp_use_tls,
+            validate_certs=self.smtp_verify_ssl,
         ) as smtp:
             await smtp.login(self.email_server.user_name, self.email_server.password)
 
