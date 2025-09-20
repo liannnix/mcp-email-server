@@ -1,7 +1,6 @@
 import gradio as gr
 
 from mcp_email_server.config import EmailSettings, get_settings, store_settings
-from mcp_email_server.tools.installer import install_claude_desktop, is_installed, need_update, uninstall_claude_desktop
 
 
 def create_ui():  # noqa: C901
@@ -390,13 +389,7 @@ def create_ui():  # noqa: C901
 
             # Function to check and update Claude Desktop status
             def update_claude_status():
-                if is_installed():
-                    if need_update():
-                        return "Claude Desktop integration is installed but needs to be updated."
-                    else:
-                        return "Claude Desktop integration is installed and up to date."
-                else:
-                    return "Claude Desktop integration is not installed."
+                return "Claude Desktop integration functionality has been removed."
 
             # Buttons for Claude Desktop actions
             with gr.Row():
@@ -405,56 +398,17 @@ def create_ui():  # noqa: C901
 
             # Functions for Claude Desktop actions
             def install_or_update_claude():
-                try:
-                    install_claude_desktop()
-                    status = update_claude_status()
-                    # Update button states based on new status
-                    is_inst = is_installed()
-                    needs_upd = need_update()
-
-                    button_text = "Update Claude Desktop" if (is_inst and needs_upd) else "Install to Claude Desktop"
-                    button_interactive = not (is_inst and not needs_upd)
-
-                    return [
-                        status,
-                        gr.update(value=button_text, interactive=button_interactive),
-                        gr.update(interactive=is_inst),
-                    ]
-                except Exception as e:
-                    return [f"Error installing/updating Claude Desktop: {e!s}", gr.update(), gr.update()]
+                return ["Claude Desktop integration functionality has been removed.", gr.update(), gr.update()]
 
             def uninstall_from_claude():
-                try:
-                    uninstall_claude_desktop()
-                    status = update_claude_status()
-                    # Update button states based on new status
-                    is_inst = is_installed()
-                    needs_upd = need_update()
-
-                    button_text = "Update Claude Desktop" if (is_inst and needs_upd) else "Install to Claude Desktop"
-                    button_interactive = not (is_inst and not needs_upd)
-
-                    return [
-                        status,
-                        gr.update(value=button_text, interactive=button_interactive),
-                        gr.update(interactive=is_inst),
-                    ]
-                except Exception as e:
-                    return [f"Error uninstalling from Claude Desktop: {e!s}", gr.update(), gr.update()]
+                return ["Claude Desktop integration functionality has been removed.", gr.update(), gr.update()]
 
             # Function to update button states based on installation status
             def update_button_states():
-                status = update_claude_status()
-                is_inst = is_installed()
-                needs_upd = need_update()
-
-                button_text = "Update Claude Desktop" if (is_inst and needs_upd) else "Install to Claude Desktop"
-                button_interactive = not (is_inst and not needs_upd)
-
                 return [
-                    status,
-                    gr.update(value=button_text, interactive=button_interactive),
-                    gr.update(interactive=is_inst),
+                    "Claude Desktop integration functionality has been removed.",
+                    gr.update(interactive=False),
+                    gr.update(interactive=False),
                 ]
 
             # Connect buttons to functions

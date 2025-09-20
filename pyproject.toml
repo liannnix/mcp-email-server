@@ -50,6 +50,7 @@ dev = [
     "mkdocs>=1.4.2",
     "mkdocs-material>=8.5.10",
     "mkdocstrings[python]>=0.26.1",
+
 ]
 
 [build-system]
@@ -117,6 +118,16 @@ ignore = [
 
 [tool.ruff.format]
 preview = true
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_decorators = false
+ignore_missing_imports = true
+exclude = "scripts/.*|tests/.*|dev/.*"
 
 [tool.coverage.report]
 skip_empty = true

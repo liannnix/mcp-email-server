@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import tomli_w
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -53,18 +53,17 @@ class AccountAttributes(BaseModel):
     updated_at: datetime.datetime = Field(default_factory=datetime.datetime.now)
 
     @model_validator(mode="after")
-    @classmethod
-    def update_updated_at(cls, obj: AccountAttributes) -> AccountAttributes:
+    def update_updated_at(self, info: ValidationInfo) -> AccountAttributes:
         """Update updated_at field."""
         # must disable validation to avoid infinite loop
-        obj.model_config["validate_assignment"] = False
+        self.model_config["validate_assignment"] = False
 
         # update updated_at field
-        obj.updated_at = datetime.datetime.now()
+        self.updated_at = datetime.datetime.now()
 
         # enable validation again
-        obj.model_config["validate_assignment"] = True
-        return obj
+        self.model_config["validate_assignment"] = True
+        return self
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, AccountAttributes):
@@ -212,7 +211,7 @@ class ProviderSettings(AccountAttributes):
     provider_name: str
     api_key: str
 
-    def masked(self) -> AccountAttributes:
+    def masked(self) -> ProviderSettings:
         return self.model_copy(update={"api_key": "********"})
 
 
@@ -278,19 +277,18 @@ class Settings(BaseSettings):
         return accounts
 
     @model_validator(mode="after")
-    @classmethod
-    def check_unique_account_names(cls, obj: Settings) -> Settings:
+    def check_unique_account_names(self, info: ValidationInfo) -> Settings:
         account_names = set()
-        for email in obj.emails:
+        for email in self.emails:
             if email.account_name in account_names:
                 raise ValueError(f"Duplicate account name {email.account_name}")
             account_names.add(email.account_name)
-        for provider in obj.providers:
+        for provider in self.providers:
             if provider.account_name in account_names:
                 raise ValueError(f"Duplicate account name {provider.account_name}")
             account_names.add(provider.account_name)
 
-        return obj
+        return self
 
     @classmethod
     def settings_customise_sources(
@@ -309,8 +307,9 @@ class Settings(BaseSettings):
 
     def store(self) -> None:
         toml_file = self.model_config["toml_file"]
-        toml_file.parent.mkdir(parents=True, exist_ok=True)
-        toml_file.write_text(self._to_toml())
+        if isinstance(toml_file, Path):
+            toml_file.parent.mkdir(parents=True, exist_ok=True)
+            toml_file.write_text(self._to_toml())
         logger.info(f"Settings stored in {toml_file}")
 
 

@@ -6,6 +6,7 @@ Converts complex HTML marketing emails to clean markdown format
 import logging
 import re
 from html import unescape
+from typing import Any
 from urllib.parse import unquote
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ def html_to_markdown(html_content: str) -> str:
     html_content = re.sub(r"<br\s*/?>", "\n", html_content, flags=re.IGNORECASE)
 
     # Convert links - extract clean URLs and create markdown links
-    def clean_link(match):
+    def clean_link(match: re.Match) -> str:
         href = match.group(1)
         text = match.group(2)
 
@@ -70,7 +71,7 @@ def html_to_markdown(html_content: str) -> str:
     )
 
     # Convert images
-    def convert_image(match):
+    def convert_image(match: re.Match) -> str:
         src = match.group(1)
         alt = match.group(2) if match.group(2) else "Image"
         return f"![{alt}]({src})"
@@ -108,41 +109,41 @@ def html_to_markdown(html_content: str) -> str:
     return html_content.strip()
 
 
-def extract_plain_text_part(email_msg) -> str:
+def extract_plain_text_part(email_msg: Any) -> str:
     """Extract plain text part from email message object"""
     try:
         if email_msg.is_multipart():
             for part in email_msg.walk():
                 if part.get_content_type() == "text/plain":
-                    payload = part.get_payload(decode=True)
+                    payload: bytes | None = part.get_payload(decode=True)
                     if payload:
                         # Handle encoding
                         charset = part.get_content_charset() or "utf-8"
-                        return payload.decode(charset, errors="replace")
+                        return payload.decode(str(charset), errors="replace")
         return ""
     except Exception as e:
         logger.warning(f"Error extracting plain text part: {e}")
         return ""
 
 
-def extract_html_part(email_msg) -> str:
+def extract_html_part(email_msg: Any) -> str:
     """Extract HTML part from email message object"""
     try:
         if email_msg.is_multipart():
             for part in email_msg.walk():
                 if part.get_content_type() == "text/html":
-                    payload = part.get_payload(decode=True)
+                    payload: bytes | None = part.get_payload(decode=True)
                     if payload:
                         # Handle encoding
                         charset = part.get_content_charset() or "utf-8"
-                        return payload.decode(charset, errors="replace")
+                        return payload.decode(str(charset), errors="replace")
         return ""
     except Exception as e:
         logger.warning(f"Error extracting HTML part: {e}")
         return ""
 
 
-def determine_output_format(email_content: str, content_type: str, email_msg, requested_format: str) -> tuple[str, str]:
+def determine_output_format(email_content: str, content_type: str, email_msg: Any, requested_format: str) -> tuple[str, str]:
     """
     Determines the output format and processes content accordingly.
     Returns (processed_content, body_format)

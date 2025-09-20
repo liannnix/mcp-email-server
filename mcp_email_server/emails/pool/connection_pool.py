@@ -25,8 +25,7 @@ class IMAPConnectionPool:
     ) -> AsyncGenerator[aioimaplib.IMAP4_SSL, None]:
         """Получить соединение из пула или создать новое"""
         try:
-            async with asyncio.timeout(self.timeout):
-                async with self._semaphore:
+            async with self._semaphore:
                     connection = await self._acquire_connection(host, port, username, password)
                     try:
                         yield connection
@@ -77,7 +76,7 @@ class IMAPConnectionPool:
         """Проверить валидность соединения"""
         try:
             response = await connection.noop()
-            return response.result == "OK"
+            return hasattr(response, 'result') and response.result == "OK"
         except Exception:
             return False
 

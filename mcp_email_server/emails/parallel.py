@@ -15,7 +15,7 @@ class ParallelFolderProcessor:
         self._semaphore = asyncio.Semaphore(max_concurrent)
 
     async def process_folders_parallel(
-        self, folders: list[str], process_func: Callable[[str], Any], *args, **kwargs
+        self, folders: list[str], process_func: Callable[[str], Any], *args: Any, **kwargs: Any
     ) -> list[Any | Exception]:
         """Обработать папки параллельно с ограничением"""
         tasks = []
@@ -23,9 +23,10 @@ class ParallelFolderProcessor:
             task = self._process_single_folder(folder, process_func, *args, **kwargs)
             tasks.append(task)
 
-        return await asyncio.gather(*tasks, return_exceptions=True)
+        results: list[Any | Exception] = await asyncio.gather(*tasks, return_exceptions=True)
+        return results
 
-    async def _process_single_folder(self, folder: str, process_func: Callable[[str], Any], *args, **kwargs) -> Any:
+    async def _process_single_folder(self, folder: str, process_func: Callable[[str], Any], *args: Any, **kwargs: Any) -> Any:
         """Обработать одну папку с ограничением concurrent задач"""
         async with self._semaphore:
             try:
@@ -38,7 +39,7 @@ class ParallelFolderProcessor:
                 return e
 
     async def process_with_timeout(
-        self, folders: list[str], process_func: Callable[[str], Any], timeout: float = 30.0, *args, **kwargs
+        self, folders: list[str], process_func: Callable[[str], Any], timeout: float = 30.0, *args: Any, **kwargs: Any
     ) -> list[Any | Exception]:
         """Обработать папки с таймаутом"""
         tasks = []
@@ -46,15 +47,17 @@ class ParallelFolderProcessor:
             task = self._process_with_timeout(folder, process_func, timeout, *args, **kwargs)
             tasks.append(task)
 
-        return await asyncio.gather(*tasks, return_exceptions=True)
+        results: list[Any | Exception] = await asyncio.gather(*tasks, return_exceptions=True)
+        return results
 
     async def _process_with_timeout(
-        self, folder: str, process_func: Callable[[str], Any], timeout: float, *args, **kwargs
+        self, folder: str, process_func: Callable[[str], Any], timeout: float, *args: Any, **kwargs: Any
     ) -> Any:
         """Обработать папку с таймаутом"""
         try:
-            async with asyncio.timeout(timeout):
-                return await self._process_single_folder(folder, process_func, *args, **kwargs)
+            return await asyncio.wait_for(
+                self._process_single_folder(folder, process_func, *args, **kwargs), timeout
+            )
         except asyncio.TimeoutError:
             logger.warning(f"Timeout processing folder: {folder}")
             return TimeoutError(f"Timeout after {timeout} seconds")

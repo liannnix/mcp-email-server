@@ -11,7 +11,7 @@ import aioimaplib
 import aiosmtplib
 
 from mcp_email_server.config import EmailServer, EmailSettings
-from mcp_email_server.config.performance import PerformanceConfig
+from mcp_email_server.config_perf.performance import PerformanceConfig
 from mcp_email_server.emails import EmailHandler
 from mcp_email_server.emails.models import EmailData, EmailMetadata, EmailMetadataPageResponse, EmailPageResponse
 from mcp_email_server.emails.parallel import ParallelFolderProcessor
@@ -166,7 +166,7 @@ class EmailClient:
         # Find email content - try index 1 first (typical location for email content)
         if (
             len(response_lines) > 1
-            and isinstance(response_lines[1], (bytes, bytearray))
+            and isinstance(response_lines[1], bytes | bytearray)
             and len(response_lines[1]) > 100
         ):
             # Check if this is actually email content (not a protocol response)
@@ -180,7 +180,7 @@ class EmailClient:
         # If not found at index 1, search through all items
         if raw_email is None:
             for item in response_lines:
-                if isinstance(item, (bytes, bytearray)) and len(item) > 100:
+                if isinstance(item, bytes | bytearray) and len(item) > 100:
                     # Skip IMAP protocol responses
                     if isinstance(item, bytes) and b"FETCH" in item:
                         continue
@@ -195,7 +195,7 @@ class EmailClient:
     ) -> dict[str, Any] | None:
         """Get a single email by UID - unified method used by both streaming and direct retrieval"""
 
-        async def _fetch_and_parse(imap_conn):
+        async def _fetch_and_parse(imap_conn) -> dict[str, Any] | None:
             raw_email, flags_data = await self._fetch_email_data(imap_conn, uid, by_uid=True, include_flags=True)
 
             if raw_email:
@@ -295,13 +295,13 @@ class EmailClient:
 
     def _decode_part_content(self, part) -> str:
         """Decode email part content with proper charset handling."""
-        body_part = part.get_payload(decode=True)
+        body_part: bytes | None = part.get_payload(decode=True)
         if not body_part:
             return ""
 
         charset = part.get_content_charset("utf-8")
         try:
-            return body_part.decode(charset)
+            return body_part.decode(str(charset))
         except UnicodeDecodeError:
             return body_part.decode("utf-8", errors="replace")
 
@@ -589,7 +589,7 @@ class EmailClient:
                 logger.error(f"Search criteria: {search_criteria}")
                 if messages:
                     logger.error(f"Error details: {messages}")
-                message_ids = []
+                message_ids: list[str] = []
                 # Early return on search failure
                 return
 
@@ -1313,9 +1313,9 @@ class ClassicEmailHandler(EmailHandler):
         total_count = 0
 
         # Combine results from both approaches
-        all_results = results if self.performance_config.parallel_processing_enabled else sequential_results
+        all_results: list[tuple[list[EmailMetadata], int] | Exception] = results if self.performance_config.parallel_processing_enabled else sequential_results
 
-        for result in all_results:
+        for result in all_results:  # type: ignore
             if isinstance(result, Exception):
                 continue  # Skip failed folders
             else:
@@ -1323,7 +1323,7 @@ class ClassicEmailHandler(EmailHandler):
                 from typing import cast
 
                 result_tuple = cast(tuple[list[EmailMetadata], int], result)
-                folder_emails, folder_total = result_tuple
+                folder_emails, folder_total = result_tuple  # type: ignore
                 all_metadata_list.extend(folder_emails)
                 total_count += folder_total
 
@@ -1350,6 +1350,160 @@ class ClassicEmailHandler(EmailHandler):
             emails=paginated_metadata,
             total=total_count,
         )
+
+    async def get_emails_all_folders(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        body: str | None = None,
+        text: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+        output_format: str = "html",
+        truncate_body: int | None = None,
+    ) -> EmailPageResponse:
+        """Get paginated emails from all folders with body content."""
+        # Get list of all folders
+        folders = await self.list_folders("*")
+
+        # Filter selectable folders
+        selectable_folders = [folder_info["name"] for folder_info in folders if folder_info.get("can_select", True)]
+
+        if self.performance_config.parallel_processing_enabled:
+            # Use parallel processing
+            results: list[
+                tuple[list[EmailData], int] | Exception
+            ] = await self.parallel_processor.process_folders_parallel(
+                selectable_folders,
+                self._get_folder_emails_batch,
+                before=before,
+                since=since,
+                subject=subject,
+                body=body,
+                text=text,
+                from_address=from_address,
+                to_address=to_address,
+                order=order,
+                unread_only=unread_only,
+                flagged_only=flagged_only,
+                output_format=output_format,
+                truncate_body=truncate_body,
+                batch_size=page_size * 5,  # Get more items for better pagination
+            )
+        else:
+            # Fallback to sequential processing
+            sequential_results: list[tuple[list[EmailData], int] | Exception] = []
+            for folder_name in selectable_folders:
+                try:
+                    result = await self._get_folder_emails_batch(
+                        folder_name,
+                        before=before,
+                        since=since,
+                        subject=subject,
+                        body=body,
+                        text=text,
+                        from_address=from_address,
+                        to_address=to_address,
+                        order=order,
+                        unread_only=unread_only,
+                        flagged_only=flagged_only,
+                        output_format=output_format,
+                        truncate_body=truncate_body,
+                        batch_size=page_size * 5,
+                    )
+                    sequential_results.append(result)
+                except Exception as e:
+                    logger.warning(f"Failed to get emails from folder {folder_name}: {e}")
+                    sequential_results.append(([], 0))
+            sequential_results_list: list[tuple[list[EmailData], int] | Exception] = sequential_results
+
+        # Combine results from both approaches
+        all_results: list[tuple[list[EmailData], int] | Exception] = results if self.performance_config.parallel_processing_enabled else sequential_results_list
+
+        # Process results and handle errors
+        all_emails: list[EmailData] = []
+        total_count = 0
+
+        for result in all_results:  # type: ignore
+            if isinstance(result, Exception):
+                logger.warning(f"Folder processing failed: {result}")
+                continue
+            # result is guaranteed to be tuple at this point
+            emails, count = result
+            all_emails.extend(emails)
+            total_count += count
+
+        # Sort emails by date
+        all_emails.sort(key=lambda x: x.date or datetime.min, reverse=(order == "desc"))
+
+        # Paginate results
+        start_idx = (page - 1) * page_size
+        end_idx = start_idx + page_size
+        paginated_emails = all_emails[start_idx:end_idx]
+
+        return EmailPageResponse(
+            page=page,
+            page_size=page_size,
+            before=before,
+            since=since,
+            subject=subject,
+            body=body,
+            text=text,
+            emails=paginated_emails,
+            total=total_count,
+        )
+
+    async def _get_folder_emails_batch(
+        self,
+        folder_name: str,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        body: str | None = None,
+        text: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        order: str = "desc",
+        unread_only: bool = False,
+        flagged_only: bool = False,
+        output_format: str = "html",
+        truncate_body: int | None = None,
+        batch_size: int = 50,
+    ) -> tuple[list[EmailData], int]:
+        """Get emails batch from a single folder"""
+        try:
+            folder_emails = await self.get_emails(
+                page=1,
+                page_size=batch_size,
+                before=before,
+                since=since,
+                subject=subject,
+                body=body,
+                text=text,
+                from_address=from_address,
+                to_address=to_address,
+                order=order,
+                unread_only=unread_only,
+                flagged_only=flagged_only,
+                output_format=output_format,
+                truncate_body=truncate_body,
+                folder=folder_name,
+            )
+
+            # Add folder information to each email
+            for email_data in folder_emails.emails:
+                email_data.folder = folder_name
+
+            return (folder_emails.emails, folder_emails.total)
+        except Exception as e:
+            logger.warning(f"Failed to get emails from folder {folder_name}: {e}")
+            return ([], 0)
 
     async def _get_folder_metadata_batch(
         self,

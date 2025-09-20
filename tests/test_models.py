@@ -4,7 +4,7 @@ from mcp_email_server.emails.models import EmailData, EmailPageResponse
 
 
 class TestEmailData:
-    def test_init(self):
+    def test_init(self) -> None:
         """Test initialization with valid data."""
         email_data = EmailData(
             uid="123456",
@@ -30,7 +30,7 @@ class TestEmailData:
         assert email_data.is_flagged is True
         assert email_data.is_answered is False
 
-    def test_from_email(self):
+    def test_from_email(self) -> None:
         """Test from_email class method."""
         now = datetime.now()
         email_dict = {
@@ -57,7 +57,7 @@ class TestEmailData:
 
 
 class TestEmailPageResponse:
-    def test_init(self):
+    def test_init(self) -> None:
         """Test initialization with valid data."""
         now = datetime.now()
         email_data = EmailData(
@@ -96,7 +96,7 @@ class TestEmailPageResponse:
         assert response.emails[0] == email_data
         assert response.total == 1
 
-    def test_empty_emails(self):
+    def test_empty_emails(self) -> None:
         """Test with empty email list."""
         response = EmailPageResponse(
             page=1,

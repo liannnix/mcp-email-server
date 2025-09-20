@@ -5,7 +5,6 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from mcp_email_server.config import (
-    AccountAttributes,
     EmailSettings,
     ProviderSettings,
     get_settings,
@@ -29,7 +28,7 @@ async def get_account(account_name: str) -> EmailSettings | ProviderSettings | N
 
 
 @mcp.tool()
-async def list_available_accounts() -> list[AccountAttributes]:
+async def list_available_accounts() -> list[EmailSettings | ProviderSettings]:
     logger.debug("Listing available accounts")
     settings = get_settings()
     logger.debug(f"Settings loaded from: {settings.model_config.get('toml_file', 'unknown')}")
@@ -152,7 +151,7 @@ async def page_email(
         page=page,
         page_size=page_size,
         before=before,
-        since=since,
+        after=since,  # Use 'after' parameter instead of 'since'
         subject=subject,
         body=body,
         text=text,

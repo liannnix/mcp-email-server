@@ -19,7 +19,7 @@ class EmailData(BaseModel):
     folder: str | None = None
 
     @classmethod
-    def from_email(cls, email: dict[str, Any]):
+    def from_email(cls, email: dict[str, Any]) -> "EmailData":
         flags = email.get("flags", [])
         return cls(
             uid=email["uid"],
@@ -64,7 +64,7 @@ class EmailMetadata(BaseModel):
     folder: str | None = None
 
     @classmethod
-    def from_email_metadata_dict(cls, data: dict[str, Any]):
+    def from_email_metadata_dict(cls, data: dict[str, Any]) -> "EmailMetadata":
         flags = data.get("flags", [])
         # Нормализуем флаги, убирая обратные слеши для проверки
         normalized_flags = [f.replace("\\", "") for f in flags]

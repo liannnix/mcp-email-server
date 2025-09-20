@@ -13,8 +13,9 @@ _HERE = Path(__file__).resolve().parent
 
 
 @pytest.fixture(autouse=True)
-def patch_env(monkeypatch: pytest.MonkeyPatch, tmp_path: pytest.TempPathFactory):
+def patch_env(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
     # Create a temporary empty config file for tests
+    tmp_path = tmp_path_factory.mktemp("test_config")
     empty_config = tmp_path / "empty_config.toml"
     empty_config.write_text("")
 
