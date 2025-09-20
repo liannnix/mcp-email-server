@@ -109,7 +109,8 @@ class EmailClient:
         self.performance_config = PerformanceConfig()
         self.connection_pool = IMAPConnectionPool(
             **self.performance_config.get_connection_pool_config(),
-            ssl_context=self.imap_ssl_context
+            ssl_context=self.imap_ssl_context,
+            use_starttls=self.email_server.start_ssl and not self.email_server.use_ssl
         )
         self.parallel_processor = ParallelFolderProcessor(**self.performance_config.get_parallel_processor_config())
 

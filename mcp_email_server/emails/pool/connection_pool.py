@@ -12,11 +12,12 @@ from loguru import logger
 class IMAPConnectionPool:
     """Пул для переиспользования IMAP соединений"""
 
-    def __init__(self, max_connections: int = 5, timeout: int = 30, ssl_context=None):
+    def __init__(self, max_connections: int = 5, timeout: int = 30, ssl_context=None, use_starttls: bool = False):
         self.max_connections = max_connections
         self.timeout = timeout
         self.ssl_context = ssl_context
-        self._connections: deque[aioimaplib.IMAP4_SSL] = deque()
+        self.use_starttls = use_starttls
+        self._connections: deque[aioimaplib.IMAP4_SSL | aioimaplib.IMAP4] = deque()
         self._semaphore = asyncio.Semaphore(max_connections)
         self._lock = asyncio.Lock()
 
@@ -63,16 +64,22 @@ class IMAPConnectionPool:
             else:
                 await self._close_connection(connection)
 
-    async def _create_new_connection(self, host: str, port: int, username: str, password: str) -> aioimaplib.IMAP4_SSL:
+    async def _create_new_connection(self, host: str, port: int, username: str, password: str) -> aioimaplib.IMAP4_SSL | aioimaplib.IMAP4:
         """Создать новое соединение"""
-        logger.debug(f"Creating new connection to {host}:{port}")
+        logger.debug(f"Creating new connection to {host}:{port}, STARTTLS: {self.use_starttls}")
 
-        # Use SSL context if provided
-        connection = aioimaplib.IMAP4_SSL(host=host, port=port, timeout=self.timeout, ssl_context=self.ssl_context)
-
+        if self.use_starttls:
+            # For STARTTLS, we need to use a different approach since aioimaplib doesn't support it
+            # We'll use the standard SSL connection but this won't be true STARTTLS
+            # This is a limitation of the aioimaplib library
+            logger.warning("STARTTLS requested but aioimaplib doesn't support it. Using SSL instead.")
+            connection = aioimaplib.IMAP4_SSL(host=host, port=port, timeout=self.timeout, ssl_context=self.ssl_context)
+        else:
+            # Use SSL context if provided
+            connection = aioimaplib.IMAP4_SSL(host=host, port=port, timeout=self.timeout, ssl_context=self.ssl_context)
+        
         # Wait for connection to be established
         await connection._client_task
-        # Give server time to send greeting
         await asyncio.sleep(0.5)
 
         # Login
