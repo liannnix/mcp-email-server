@@ -10,6 +10,39 @@ from typing import Any
 import aioimaplib
 import aiosmtplib
 
+
+def decode_mime_header(header: str) -> str:
+    """Decode MIME encoded-word headers like =?utf-8?b?....?="""
+    if not header:
+        return header
+    
+    # Check if it's a MIME encoded-word
+    if '=?' in header and '?=' in header:
+        try:
+            from email.header import decode_header
+            decoded_parts = []
+            for part, encoding in decode_header(header):
+                if isinstance(part, bytes):
+                    if encoding:
+                        decoded_parts.append(part.decode(encoding))
+                    else:
+                        # Try common encodings
+                        for enc in ['utf-8', 'latin-1', 'cp1251']:
+                            try:
+                                decoded_parts.append(part.decode(enc))
+                                break
+                            except UnicodeDecodeError:
+                                continue
+                        else:
+                            decoded_parts.append(part.decode('utf-8', errors='replace'))
+                else:
+                    decoded_parts.append(part)
+            return ' '.join(decoded_parts)
+        except Exception:
+            # If decoding fails, return original
+            return header
+    return header
+
 from mcp_email_server.config import EmailServer, EmailSettings
 from mcp_email_server.config_perf.performance import PerformanceConfig
 from mcp_email_server.emails import EmailHandler
@@ -43,7 +76,10 @@ class EmailClient:
 
         # Performance optimization components
         self.performance_config = PerformanceConfig()
-        self.connection_pool = IMAPConnectionPool(**self.performance_config.get_connection_pool_config())
+        self.connection_pool = IMAPConnectionPool(
+            **self.performance_config.get_connection_pool_config(),
+            ssl_context=self.imap_ssl_context
+        )
         self.parallel_processor = ParallelFolderProcessor(**self.performance_config.get_parallel_processor_config())
 
     @asynccontextmanager
@@ -423,6 +459,8 @@ class EmailClient:
                     subject = subject.decode("utf-8")
                 except UnicodeDecodeError:
                     subject = subject.decode("utf-8", errors="replace")
+            # Decode MIME encoded subject
+            subject = decode_mime_header(subject)
 
             sender = msg.get("From", "")
             if isinstance(sender, bytes):
@@ -430,6 +468,8 @@ class EmailClient:
                     sender = sender.decode("utf-8")
                 except UnicodeDecodeError:
                     sender = sender.decode("utf-8", errors="replace")
+            # Decode MIME encoded sender
+            sender = decode_mime_header(sender)
 
             date_str = msg.get("Date", "")
 
@@ -838,6 +878,47 @@ class EmailClient:
                             "can_select": True,
                         })
 
+            # Get folder statistics for selectable folders
+            for folder in folder_info:
+                if folder["can_select"]:
+                    # Skip folders with invalid names that can't be selected
+                    if not folder["name"] or any(c in folder["name"] for c in ['(', ')', '[', ']', '{', '}', '"', "'"]):
+                        folder["total_messages"] = 0
+                        folder["unseen_messages"] = 0
+                        folder["recent_messages"] = 0
+                        continue
+                        
+                    try:
+                        async with self.imap_connection(select_folder=folder["name"]) as folder_imap:
+                            # Get total messages
+                            status_result = await folder_imap.status(folder["name"], "(MESSAGES UNSEEN RECENT)")
+                            if status_result and status_result.result == "OK" and status_result.lines:
+                                status_line = status_result.lines[0]
+                                if isinstance(status_line, bytes):
+                                    status_line = status_line.decode("utf-8")
+                                
+                                # Parse status response
+                                messages_match = re.search(r'MESSAGES\s+(\d+)', status_line)
+                                unseen_match = re.search(r'UNSEEN\s+(\d+)', status_line)
+                                recent_match = re.search(r'RECENT\s+(\d+)', status_line)
+                                
+                                folder["total_messages"] = int(messages_match.group(1)) if messages_match else 0
+                                folder["unseen_messages"] = int(unseen_match.group(1)) if unseen_match else 0
+                                folder["recent_messages"] = int(recent_match.group(1)) if recent_match else 0
+                            else:
+                                folder["total_messages"] = 0
+                                folder["unseen_messages"] = 0
+                                folder["recent_messages"] = 0
+                    except Exception as e:
+                        logger.debug(f"Failed to get status for folder {folder['name']}: {e}")
+                        folder["total_messages"] = 0
+                        folder["unseen_messages"] = 0
+                        folder["recent_messages"] = 0
+                else:
+                    folder["total_messages"] = 0
+                    folder["unseen_messages"] = 0
+                    folder["recent_messages"] = 0
+
             return folder_info
 
     async def create_folder_if_needed(self, folder_name: str) -> bool:
@@ -1100,6 +1181,20 @@ class ClassicEmailHandler(EmailHandler):
         # Performance configuration
         self.performance_config = PerformanceConfig()
         self.parallel_processor = ParallelFolderProcessor(**self.performance_config.get_parallel_processor_config())
+
+    async def test_connection(self) -> bool:
+        """Test basic connection to email server."""
+        try:
+            async with self.incoming_client.imap_connection() as imap_client:
+                # Just check if we can get a response from the server
+                response = await imap_client.noop()
+                logger.debug(f"NOOP response: {response}")
+                return response.result == "OK"
+        except Exception as e:
+            logger.error(f"Connection test failed: {type(e).__name__}: {e}")
+            import traceback
+            logger.debug(f"Traceback: {traceback.format_exc()}")
+            return False
 
     async def get_emails(
         self,

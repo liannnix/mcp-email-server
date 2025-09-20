@@ -52,7 +52,7 @@ async def diagnose_imap_response():
 
                         for i, line in enumerate(response.lines):
                             # Show limited preview of each line
-                            if isinstance(line, (bytes, bytearray)):
+                            if isinstance(line, bytes | bytearray):
                                 line_preview = line[:200] if len(line) > 200 else line
                                 line_str = (
                                     line_preview.decode("utf-8", errors="ignore")

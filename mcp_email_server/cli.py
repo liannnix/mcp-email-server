@@ -56,7 +56,7 @@ def get_account_name(account_name: str | None = None) -> str:
 
 @app.command()
 def accounts():
-    """List all configured email accounts."""
+    """List all configured email accounts with detailed information."""
     settings = get_settings()
     accounts = settings.get_accounts(masked=True)
 
@@ -68,17 +68,33 @@ def accounts():
     table.add_column("Account", style="cyan", no_wrap=True)
     table.add_column("Email", style="green")
     table.add_column("IMAP Server", style="blue")
+    table.add_column("SSL/TLS", style="yellow", no_wrap=True)
     table.add_column("SMTP Server", style="magenta")
+    table.add_column("SSL/TLS", style="yellow", no_wrap=True)
 
     for account in accounts:
+        imap_ssl_info = f"SSL:{account.incoming.use_ssl} START:{account.incoming.start_ssl}"
+        smtp_ssl_info = f"SSL:{account.outgoing.use_ssl} START:{account.outgoing.start_ssl}"
+        
         table.add_row(
             account.account_name,
             account.email_address,
             f"{account.incoming.host}:{account.incoming.port}",
-            f"{account.outgoing.host}:{account.outgoing.port}"
+            imap_ssl_info,
+            f"{account.outgoing.host}:{account.outgoing.port}",
+            smtp_ssl_info
         )
 
     console.print(table)
+    
+    # Show additional account details
+    console.print("\n[bold]Account Details:[/bold]")
+    for account in accounts:
+        console.print(f"\n[cyan]{account.account_name}:[/cyan]")
+        console.print(f"  Full Name: {account.full_name}")
+        console.print(f"  Description: {account.description or 'None'}")
+        console.print(f"  Created: {account.created_at}")
+        console.print(f"  Updated: {account.updated_at}")
 
 
 @app.command()
@@ -105,13 +121,23 @@ def folders(
 
     table = Table(title=f"📁 Folders for {account_name}")
     table.add_column("Folder Name", style="cyan")
-    table.add_column("Delimiter", style="blue", no_wrap=True)
-    table.add_column("Flags", style="green")
+    table.add_column("Total", style="blue", justify="right", no_wrap=True)
+    table.add_column("Unread", style="red", justify="right", no_wrap=True)
+    table.add_column("Recent", style="green", justify="right", no_wrap=True)
+    table.add_column("Delimiter", style="yellow", no_wrap=True)
+    table.add_column("Flags", style="magenta")
 
     for folder in folders:
         flags = ", ".join(folder.get('flags', []))
+        total = folder.get('total_messages', 0)
+        unread = folder.get('unseen_messages', 0)
+        recent = folder.get('recent_messages', 0)
+        
         table.add_row(
             folder['name'],
+            str(total),
+            str(unread),
+            str(recent),
             folder.get('delimiter', '/'),
             flags if flags else "None"
         )
@@ -154,10 +180,33 @@ def emails(
         return
 
     for i, email in enumerate(response.emails, 1):
+        # Format size in human-readable format
+        size_kb = email.size / 1024
+        if size_kb < 1024:
+            size_str = f"{size_kb:.1f} KB"
+        else:
+            size_str = f"{size_kb / 1024:.1f} MB"
+        
+        # Format flags
+        flags = []
+        if email.is_read:
+            flags.append("📖 Read")
+        else:
+            flags.append("📨 Unread")
+        if email.is_flagged:
+            flags.append("🚩 Flagged")
+        if email.is_answered:
+            flags.append("↩️ Answered")
+        if email.has_attachments:
+            flags.append("📎 Attachments")
+        
         console.print(f"{i}. [bold]{email.subject}[/bold]")
         console.print(f"   From: {email.sender}")
         console.print(f"   Date: {email.date.strftime('%Y-%m-%d %H:%M') if email.date else 'Unknown'}")
+        console.print(f"   Size: {size_str}")
         console.print(f"   UID: [cyan]{email.uid}[/cyan]")
+        if flags:
+            console.print(f"   Flags: {', '.join(flags)}")
         if hasattr(email, 'snippet') and email.snippet:
             console.print(f"   Preview: {email.snippet[:100]}...")
         console.print()
@@ -197,10 +246,35 @@ def search(
         return
 
     for i, email in enumerate(response.emails, 1):
+        # Format size in human-readable format
+        size_kb = email.size / 1024
+        if size_kb < 1024:
+            size_str = f"{size_kb:.1f} KB"
+        else:
+            size_str = f"{size_kb / 1024:.1f} MB"
+        
+        # Format flags
+        flags = []
+        if email.is_read:
+            flags.append("📖 Read")
+        else:
+            flags.append("📨 Unread")
+        if email.is_flagged:
+            flags.append("🚩 Flagged")
+        if email.is_answered:
+            flags.append("↩️ Answered")
+        if email.has_attachments:
+            flags.append("📎 Attachments")
+        
         console.print(f"{i}. [bold]{email.subject}[/bold]")
         console.print(f"   From: {email.sender}")
         console.print(f"   Date: {email.date.strftime('%Y-%m-%d %H:%M') if email.date else 'Unknown'}")
+        console.print(f"   Size: {size_str}")
         console.print(f"   UID: [cyan]{email.uid}[/cyan]")
+        if flags:
+            console.print(f"   Flags: {', '.join(flags)}")
+        if hasattr(email, 'snippet') and email.snippet:
+            console.print(f"   Preview: {email.snippet[:100]}...")
         console.print()
 
 
@@ -220,20 +294,24 @@ def test(
             progress.add_task(description=f"Testing connection to {account_name}...", total=None)
 
             handler = dispatch_handler(account_name)
-            folders = asyncio.run(handler.list_folders("*"))
-            metadata = asyncio.run(handler.get_emails_metadata(page=1, page_size=5))
+            # Simple connection test first
+            success = asyncio.run(handler.test_connection())
+            
+            if success:
+                folders = asyncio.run(handler.list_folders("*"))
+                
+                console.print("[green]✅ Connection test successful![/green]")
+                console.print(f"   • Folders found: [bold]{len(folders)}[/bold]")
 
-        console.print("[green]✅ Connection test successful![/green]")
-        console.print(f"   • Folders found: [bold]{len(folders)}[/bold]")
-        console.print(f"   • Total emails: [bold]{metadata.total}[/bold]")
-        console.print(f"   • Sample emails: [bold]{len(metadata.emails)}[/bold]")
+                if folders:
+                    console.print("\n📂 Top folders:")
+                    for folder in folders[:5]:
+                        console.print(f"   • {folder['name']}")
 
-        if folders:
-            console.print("\n📂 Top folders:")
-            for folder in folders[:5]:
-                console.print(f"   • {folder['name']}")
-
-        return True
+                return True
+            else:
+                console.print("[red]❌ Connection test failed: Basic connection failed[/red]")
+                return False
 
     except Exception as e:
         console.print(f"[red]❌ Connection test failed: {e}[/red]")

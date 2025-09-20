@@ -136,3 +136,9 @@ class EmailHandler(abc.ABC):
         """
         Get emails from all folders with body content
         """
+
+    @abc.abstractmethod
+    async def test_connection(self) -> bool:
+        """
+        Test basic connection to email server
+        """
