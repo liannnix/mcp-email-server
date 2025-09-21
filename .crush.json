@@ -1,43 +1,43 @@
 {
-  "$schema": "https://charm.land/crush.json",
-  "options": {
-    "context_paths": ["~/git/prompts/devel/GIT.md"]
-  },
-  "lsp": {
-    "shell": {
-      "disabled": true
+    "$schema": "https://charm.land/crush.json",
+    "options": {
+        "context_paths": ["~/git/prompts/devel/GIT.md"]
     },
-    "python": {
-      "disabled": false
+    "lsp": {
+        "shell": {
+            "disabled": true
+        },
+        "python": {
+            "disabled": false
+        }
+    },
+    "mcp": {
+        "github": {
+            "disabled": true
+        },
+        "vectorcode": {
+            "disabled": true
+        },
+        "context7": {
+            "disabled": false
+        },
+        "forgejo": {
+            "disabled": true
+        },
+        "redmine": {
+            "disabled": true
+        },
+        "bugzilla": {
+            "disabled": true
+        },
+        "mail": {
+            "disabled": true
+        },
+        "memory-keeper": {
+            "disabled": false
+        },
+        "python-debug": {
+            "disabled": false
+        }
     }
-  },
-  "mcp": {
-    "github": {
-      "disabled": true
-    },
-    "vectorcode": {
-      "disabled": true
-    },
-    "context7": {
-      "disabled": false
-    },
-    "forgejo": {
-      "disabled": true
-    },
-    "redmine": {
-      "disabled": true
-    },
-    "bugzilla": {
-      "disabled": true
-    },
-    "mail": {
-      "disabled": true
-    },
-    "memory-keeper": {
-      "disabled": false
-    },
-    "python-debug": {
-      "disabled": false
-    }
-  }
 }

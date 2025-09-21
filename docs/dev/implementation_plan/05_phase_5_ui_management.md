@@ -1,6 +1,7 @@
 # Этап 5: UI и управление (Дни 15-16)
 
 ## Цели этапа
+
 - Веб-интерфейс для управления кэшем
 - Мониторинг состояния системы
 - Управление синхронизацией
@@ -11,6 +12,7 @@
 ### День 15: Веб-интерфейс
 
 #### 15.1. API endpoints
+
 ```bash
 # Создание API для управления кэшем
 mkdir -p mcp_email_server/api
@@ -20,12 +22,14 @@ touch mcp_email_server/api/stats.py
 ```
 
 #### 15.2. RESTful endpoints
+
 - Статус кэша и синхронизации
 - Управление очисткой
 - Статистика использования
 - Управление настройками
 
 #### 15.3. WebSocket для real-time updates
+
 - Live updates статуса синхронизации
 - Real-time метрики производительности
 - Уведомления об ошибках
@@ -33,16 +37,19 @@ touch mcp_email_server/api/stats.py
 ### День 16: Административный интерфейс
 
 #### 16.1. Панель управления
+
 - Dashboard с ключевыми метриками
 - Графики использования ресурсов
 - Статус синхронизации по папкам
 
 #### 16.2. Управление настройками
+
 - Конфигурация кэширования
 - Настройки синхронизации
 - Лимиты и квоты
 
 #### 16.3. Мониторинг и диагностика
+
 - Логи операций
 - Диагностика проблем
 - Инструменты восстановления
@@ -50,6 +57,7 @@ touch mcp_email_server/api/stats.py
 ## Ключевые компоненты
 
 ### 1. API endpoints
+
 ```python
 # mcp_email_server/api/cache.py
 from fastapi import APIRouter, HTTPException
@@ -86,6 +94,7 @@ async def trigger_sync(folder: str = None):
 ```
 
 ### 2. WebSocket updates
+
 ```python
 # mcp_email_server/api/websocket.py
 from fastapi import WebSocket, WebSocketDisconnect
@@ -93,11 +102,11 @@ from fastapi import WebSocket, WebSocketDisconnect
 class ConnectionManager:
     def __init__(self):
         self.active_connections: List[WebSocket] = []
-    
+
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
         self.active_connections.append(websocket)
-    
+
     async def broadcast(self, message: dict):
         for connection in self.active_connections:
             try:
@@ -119,20 +128,21 @@ async def websocket_endpoint(websocket: WebSocket):
 ```
 
 ### 3. Admin dashboard
+
 ```python
 # mcp_email_server/ui/dashboard.py
 class AdminDashboard:
     """Панель управления кэшем"""
-    
+
     def __init__(self, cache_manager, storage_manager):
         self.cache_manager = cache_manager
         self.storage_manager = storage_manager
-    
+
     async def get_dashboard_data(self) -> Dict:
         """Получение данных для dashboard"""
         cache_stats = await self.cache_manager.get_stats()
         storage_stats = await self.storage_manager.get_stats()
-        
+
         return {
             "cache": cache_stats,
             "storage": storage_stats,
@@ -164,15 +174,16 @@ class UIConfig(BaseModel):
 ## Тестирование
 
 ### API тесты
+
 ```python
 # tests/test_api.py
 @pytest.mark.asyncio
 async def test_cache_status_api():
     """Тест API статуса кэша"""
-    
+
     async with AsyncClient(app=app, base_url="http://test") as ac:
         response = await ac.get("/cache/status")
-        
+
         assert response.status_code == 200
         data = response.json()
         assert "enabled" in data
@@ -180,17 +191,18 @@ async def test_cache_status_api():
 ```
 
 ### WebSocket тесты
+
 ```python
 # tests/test_websocket.py
 @pytest.mark.asyncio
 async def test_websocket_updates():
     """Тест WebSocket обновлений"""
-    
+
     async with websockets.connect("ws://localhost:8001/ws/status") as websocket:
         # Получение первого сообщения
         message = await websocket.recv()
         data = json.loads(message)
-        
+
         assert "cache" in data
         assert "storage" in data
 ```
@@ -199,22 +211,24 @@ async def test_websocket_updates():
 
 - **Риск**: Уязвимости безопасности в веб-интерфейсе
   **Mitigation**: Аутентификация, CORS, валидация входных данных
-  
+
 - **Риск**: Высокая нагрузка от real-time updates
   **Mitigation**: Оптимизация частоты обновлений, кэширование
-  
+
 - **Риск**: Сложность диагностики через UI
   **Mitigation**: Подробные логи, инструменты диагностики
 
 ## Деплоймент
 
 ### Стратегия внедрения
+
 1. Отдельный порт для admin интерфейса
 2. Ограниченный доступ по умолчанию
 3. Постепенное добавление функциональности
 4. Мониторинг нагрузки
 
 ### Безопасность
+
 - Аутентификация и авторизация
 - HTTPS в production
 - Ограничение доступа по IP

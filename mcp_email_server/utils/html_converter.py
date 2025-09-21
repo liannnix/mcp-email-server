@@ -143,7 +143,9 @@ def extract_html_part(email_msg: Any) -> str:
         return ""
 
 
-def determine_output_format(email_content: str, content_type: str, email_msg: Any, requested_format: str) -> tuple[str, str]:
+def determine_output_format(
+    email_content: str, content_type: str, email_msg: Any, requested_format: str
+) -> tuple[str, str]:
     """
     Determines the output format and processes content accordingly.
     Returns (processed_content, body_format)

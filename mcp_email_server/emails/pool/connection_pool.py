@@ -28,11 +28,11 @@ class IMAPConnectionPool:
         """Получить соединение из пула или создать новое"""
         try:
             async with self._semaphore:
-                    connection = await self._acquire_connection(host, port, username, password)
-                    try:
-                        yield connection
-                    finally:
-                        await self._release_connection(connection)
+                connection = await self._acquire_connection(host, port, username, password)
+                try:
+                    yield connection
+                finally:
+                    await self._release_connection(connection)
         except asyncio.TimeoutError:
             logger.error(f"Connection timeout after {self.timeout} seconds")
             raise
@@ -64,7 +64,9 @@ class IMAPConnectionPool:
             else:
                 await self._close_connection(connection)
 
-    async def _create_new_connection(self, host: str, port: int, username: str, password: str) -> aioimaplib.IMAP4_SSL | aioimaplib.IMAP4:
+    async def _create_new_connection(
+        self, host: str, port: int, username: str, password: str
+    ) -> aioimaplib.IMAP4_SSL | aioimaplib.IMAP4:
         """Создать новое соединение"""
         logger.debug(f"Creating new connection to {host}:{port}, STARTTLS: {self.use_starttls}")
 
@@ -100,9 +102,9 @@ class IMAPConnectionPool:
         """Проверить валидность соединения"""
         try:
             # Check if connection is in authenticated state
-            if hasattr(connection, '_state') and connection._state == "authenticated":
+            if hasattr(connection, "_state") and connection._state == "authenticated":
                 response = await connection.noop()
-                return hasattr(response, 'result') and response.result == "OK"
+                return hasattr(response, "result") and response.result == "OK"
             return False
         except Exception:
             return False

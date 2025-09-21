@@ -26,7 +26,9 @@ class ParallelFolderProcessor:
         results: list[Any | Exception] = await asyncio.gather(*tasks, return_exceptions=True)
         return results
 
-    async def _process_single_folder(self, folder: str, process_func: Callable[[str], Any], *args: Any, **kwargs: Any) -> Any:
+    async def _process_single_folder(
+        self, folder: str, process_func: Callable[[str], Any], *args: Any, **kwargs: Any
+    ) -> Any:
         """Обработать одну папку c ограничением concurrent задач"""
         async with self._semaphore:
             try:
@@ -55,9 +57,7 @@ class ParallelFolderProcessor:
     ) -> Any:
         """Обработать папку c таймаутом"""
         try:
-            return await asyncio.wait_for(
-                self._process_single_folder(folder, process_func, *args, **kwargs), timeout
-            )
+            return await asyncio.wait_for(self._process_single_folder(folder, process_func, *args, **kwargs), timeout)
         except asyncio.TimeoutError:
             logger.warning(f"Timeout processing folder: {folder}")
             return TimeoutError(f"Timeout after {timeout} seconds")
