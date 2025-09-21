@@ -810,17 +810,17 @@ class EmailClient:
     ) -> list[str]:
         """Build content-based search criteria."""
         criteria = []
-        # Don't add quotes - they should be provided by the user if needed
+        # Add quotes for text content to handle spaces and special characters
         if subject:
-            criteria.extend(["SUBJECT", subject])
+            criteria.extend(["SUBJECT", f'"{subject}"'])
         if body:
-            criteria.extend(["BODY", body])
+            criteria.extend(["BODY", f'"{body}"'])
         if text:
-            criteria.extend(["TEXT", text])
+            criteria.extend(["TEXT", f'"{text}"'])
         if from_address:
-            criteria.extend(["FROM", from_address])
+            criteria.extend(["FROM", f'"{from_address}"'])
         if to_address:
-            criteria.extend(["TO", to_address])
+            criteria.extend(["TO", f'"{to_address}"'])
         return criteria
 
     @staticmethod

@@ -115,29 +115,29 @@ class TestEmailClient:
 
         # Test with subject
         criteria = EmailClient._build_search_criteria(subject="Test")
-        assert criteria == ["SUBJECT", "Test"]
+        assert criteria == ["SUBJECT", '"Test"']
 
         # Test with body
         criteria = EmailClient._build_search_criteria(body="Test")
-        assert criteria == ["BODY", "Test"]
+        assert criteria == ["BODY", '"Test"']
 
         # Test with text
         criteria = EmailClient._build_search_criteria(text="Test")
-        assert criteria == ["TEXT", "Test"]
+        assert criteria == ["TEXT", '"Test"']
 
         # Test with from_address
         criteria = EmailClient._build_search_criteria(from_address="test@example.com")
-        assert criteria == ["FROM", "test@example.com"]
+        assert criteria == ["FROM", '"test@example.com"']
 
         # Test with to_address
         criteria = EmailClient._build_search_criteria(to_address="test@example.com")
-        assert criteria == ["TO", "test@example.com"]
+        assert criteria == ["TO", '"test@example.com"']
 
         # Test with multiple criteria
         criteria = EmailClient._build_search_criteria(
             subject="Test", from_address="test@example.com", since=datetime(2023, 1, 1)
         )
-        assert criteria == ["SINCE", "01-JAN-2023", "SUBJECT", "Test", "FROM", "test@example.com"]
+        assert criteria == ["SINCE", "01-JAN-2023", "SUBJECT", '"Test"', "FROM", '"test@example.com"']
 
     @pytest.mark.asyncio
     async def test_get_emails_stream(self, email_client):
