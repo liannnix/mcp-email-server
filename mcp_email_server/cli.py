@@ -9,7 +9,7 @@ from rich.table import Table
 from mcp_email_server.config import get_settings
 from mcp_email_server.emails.dispatcher import dispatch_handler
 
-app = typer.Typer(help="MCP Email Server CLI", rich_markup_mode="rich")
+app = typer.Typer(help="MCP Email Server CLI", rich_markup_mode="rich", no_args_is_help=True)
 console = Console()
 
 
@@ -36,7 +36,7 @@ def get_account_name(account_name: str | None = None) -> str:
     table.add_column("Email", style="blue")
 
     for i, account in enumerate(accounts, 1):
-        email_addr = account.email_address if hasattr(account, 'email_address') else 'N/A'
+        email_addr = account.email_address if hasattr(account, "email_address") else "N/A"
         table.add_row(str(i), account.account_name, email_addr)
 
     console.print(table)
@@ -82,7 +82,7 @@ def accounts():
             f"{account.incoming.host}:{account.incoming.port}",
             imap_ssl_info,
             f"{account.outgoing.host}:{account.outgoing.port}",
-            smtp_ssl_info
+            smtp_ssl_info,
         )
 
     console.print(table)
@@ -100,7 +100,7 @@ def accounts():
 @app.command()
 def folders(
     account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
-    pattern: str = typer.Option("*", "--pattern", "-p", help="IMAP folder pattern")
+    pattern: str = typer.Option("*", "--pattern", "-p", help="IMAP folder pattern"),
 ):
     """List email folders for an account."""
     account_name = get_account_name(account_name)
@@ -128,18 +128,18 @@ def folders(
     table.add_column("Flags", style="magenta")
 
     for folder in folders:
-        flags = ", ".join(folder.get('flags', []))
-        total = folder.get('total_messages', 0)
-        unread = folder.get('unseen_messages', 0)
-        recent = folder.get('recent_messages', 0)
+        flags = ", ".join(folder.get("flags", []))
+        total = folder.get("total_messages", 0)
+        unread = folder.get("unseen_messages", 0)
+        recent = folder.get("recent_messages", 0)
 
         table.add_row(
-            folder['name'],
+            folder["name"],
             str(total),
             str(unread),
             str(recent),
-            folder.get('delimiter', '/'),
-            flags if flags else "None"
+            folder.get("delimiter", "/"),
+            flags if flags else "None",
         )
 
     console.print(table)
@@ -152,7 +152,7 @@ def metadata(
     folder: str = typer.Option("INBOX", "--folder", "-f", help="Folder name"),
     page: int = typer.Option(1, "--page", "-p", help="Page number"),
     page_size: int = typer.Option(10, "--size", "-s", help="Page size"),
-    order: str = typer.Option("desc", "--order", "-o", help="Sort order: asc/desc")
+    order: str = typer.Option("desc", "--order", "-o", help="Sort order: asc/desc"),
 ):
     """List email metadata."""
     account_name = get_account_name(account_name)
@@ -165,12 +165,7 @@ def metadata(
         progress.add_task(description=f"Fetching emails from {folder}...", total=None)
 
         handler = dispatch_handler(account_name)
-        response = asyncio.run(handler.get_emails_metadata(
-            page=page,
-            page_size=page_size,
-            order=order,
-            folder=folder
-        ))
+        response = asyncio.run(handler.get_emails_metadata(page=page, page_size=page_size, order=order, folder=folder))
 
     console.print(f"📧 [bold]Emails in {folder}[/bold] (Page {page}, Total: {response.total})")
     console.print("-" * 80)
@@ -204,7 +199,7 @@ def metadata(
         console.print(f"   UID: [cyan]{email.uid}[/cyan]")
         if flags:
             console.print(f"   Flags: {', '.join(flags)}")
-        if hasattr(email, 'snippet') and email.snippet:
+        if hasattr(email, "snippet") and email.snippet:
             console.print(f"   Preview: {email.snippet[:100]}...")
         console.print()
 
@@ -215,7 +210,7 @@ def emails(
     folder: str = typer.Option("INBOX", "--folder", "-f", help="Folder name"),
     page: int = typer.Option(1, "--page", "-p", help="Page number"),
     page_size: int = typer.Option(10, "--size", "-s", help="Page size"),
-    order: str = typer.Option("desc", "--order", "-o", help="Sort order: asc/desc")
+    order: str = typer.Option("desc", "--order", "-o", help="Sort order: asc/desc"),
 ):
     """List emails with full content."""
     account_name = get_account_name(account_name)
@@ -228,12 +223,7 @@ def emails(
         progress.add_task(description=f"Fetching emails from {folder}...", total=None)
 
         handler = dispatch_handler(account_name)
-        response = asyncio.run(handler.get_emails(
-            page=page,
-            page_size=page_size,
-            order=order,
-            folder=folder
-        ))
+        response = asyncio.run(handler.get_emails(page=page, page_size=page_size, order=order, folder=folder))
 
     console.print(f"📧 [bold]Emails in {folder}[/bold] (Page {page}, Total: {response.total})")
     console.print("-" * 80)
@@ -267,18 +257,18 @@ def emails(
         console.print(f"   UID: [cyan]{email.uid}[/cyan]")
         if flags:
             console.print(f"   Flags: {', '.join(flags)}")
-        if hasattr(email, 'snippet') and email.snippet:
+        if hasattr(email, "snippet") and email.snippet:
             console.print(f"   Preview: {email.snippet[:100]}...")
         console.print()
 
 
 @app.command()
 def search(
-    query: str = typer.Argument(..., help="Search query"),
+    query: str = typer.Argument(..., help="Search query (use quotes for exact phrases)"),
     account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
     folder: str = typer.Option("INBOX", "--folder", "-f", help="Folder name"),
     page: int = typer.Option(1, "--page", "-p", help="Page number"),
-    page_size: int = typer.Option(10, "--size", "-s", help="Page size")
+    page_size: int = typer.Option(10, "--size", "-s", help="Page size"),
 ):
     """Search emails by content."""
     account_name = get_account_name(account_name)
@@ -291,12 +281,7 @@ def search(
         progress.add_task(description=f"Searching for '{query}'...", total=None)
 
         handler = dispatch_handler(account_name)
-        response = asyncio.run(handler.get_emails(
-            page=page,
-            page_size=page_size,
-            text=query,
-            folder=folder
-        ))
+        response = asyncio.run(handler.get_emails(page=page, page_size=page_size, text=query, folder=folder))
 
     console.print(f"🔍 [bold]Search results for '{query}'[/bold] in {folder} (Total: {response.total})")
     console.print("-" * 80)
@@ -330,15 +315,13 @@ def search(
         console.print(f"   UID: [cyan]{email.uid}[/cyan]")
         if flags:
             console.print(f"   Flags: {', '.join(flags)}")
-        if hasattr(email, 'snippet') and email.snippet:
+        if hasattr(email, "snippet") and email.snippet:
             console.print(f"   Preview: {email.snippet[:100]}...")
         console.print()
 
 
 @app.command()
-def test(
-    account_name: str | None = typer.Option(None, "--account", "-a", help="Account name")
-):
+def test(account_name: str | None = typer.Option(None, "--account", "-a", help="Account name")):
     """Test email server connection."""
     account_name = get_account_name(account_name)
 
@@ -379,13 +362,14 @@ def test(
 def stdio():
     """Run MCP server in stdio mode."""
     from mcp_email_server.app import mcp
+
     mcp.run(transport="stdio")
 
 
 @app.command()
 def sse(
     host: str = typer.Option("localhost", "--host", "-h", help="Host address"),
-    port: int = typer.Option(9557, "--port", "-p", help="Port number")
+    port: int = typer.Option(9557, "--port", "-p", help="Port number"),
 ):
     """Run MCP server in SSE mode."""
     from mcp_email_server.app import mcp
@@ -399,6 +383,7 @@ def sse(
 def ui():
     """Launch web UI."""
     from mcp_email_server.ui import main as ui_main
+
     ui_main()
 
 
@@ -406,6 +391,7 @@ def ui():
 def reset():
     """Reset configuration."""
     from mcp_email_server.config import delete_settings
+
     delete_settings()
     console.print("✅ [green]Configuration reset[/green]")
 

@@ -25,31 +25,49 @@ def decode_mime_header(header: str) -> str:
         return header
 
     # Check if it's a MIME encoded-word
-    if '=?' in header and '?=' in header:
+    if "=?" in header and "?=" in header:
         try:
             from email.header import decode_header
+
             decoded_parts = []
             for part, encoding in decode_header(header):
                 if isinstance(part, bytes):
                     if encoding:
-                        decoded_parts.append(part.decode(encoding))
+                        try:
+                            decoded_parts.append(part.decode(encoding))
+                        except UnicodeDecodeError:
+                            # Fallback to utf-8 with error replacement
+                            decoded_parts.append(part.decode("utf-8", errors="replace"))
                     else:
                         # Try common encodings
-                        for enc in ['utf-8', 'latin-1', 'cp1251']:
+                        for enc in ["utf-8", "latin-1", "cp1251", "ascii"]:
                             try:
                                 decoded_parts.append(part.decode(enc))
                                 break
                             except UnicodeDecodeError:
                                 continue
                         else:
-                            decoded_parts.append(part.decode('utf-8', errors='replace'))
+                            decoded_parts.append(part.decode("utf-8", errors="replace"))
                 else:
-                    decoded_parts.append(part)
-            return ' '.join(decoded_parts)
-        except Exception:
-            # If decoding fails, return original
-            return header
-    return header
+                    # Handle string parts that might contain additional encoded parts
+                    if "=?" in part and "?=" in part:
+                        # Recursively decode nested encoded parts
+                        decoded_parts.append(decode_mime_header(part))
+                    else:
+                        decoded_parts.append(part)
+
+            # Join and clean up the result
+            result = " ".join(decoded_parts)
+            # Remove extra spaces and normalize
+            result = " ".join(result.split())
+            return result
+        except Exception as e:
+            logger.debug(f"Failed to decode MIME header '{header}': {e}")
+            # If decoding fails, return original but clean up spaces
+            return " ".join(header.split())
+
+    # For non-MIME headers, just clean up extra spaces
+    return " ".join(header.split())
 
 
 def is_valid_folder_name(name: str) -> bool:
@@ -59,11 +77,34 @@ def is_valid_folder_name(name: str) -> bool:
 
     # Skip IMAP completion messages and artifacts
     invalid_patterns = [
-        'completed', 'list completed', 'ok', 'bye', 'bad', 'no',
-        'secs', 'seconds', 'select', 'fetch', 'search', 'uid',
-        'status', 'expunge', 'copy', 'move', 'create', 'delete',
-        'rename', 'subscribe', 'unsubscribe', 'append', 'check',
-        'close', 'examine', 'idle', 'namespace', 'xlist'
+        "completed",
+        "list completed",
+        "ok",
+        "bye",
+        "bad",
+        "no",
+        "secs",
+        "seconds",
+        "select",
+        "fetch",
+        "search",
+        "uid",
+        "status",
+        "expunge",
+        "copy",
+        "move",
+        "create",
+        "delete",
+        "rename",
+        "subscribe",
+        "unsubscribe",
+        "append",
+        "check",
+        "close",
+        "examine",
+        "idle",
+        "namespace",
+        "xlist",
     ]
 
     name_lower = name.lower()
@@ -73,7 +114,7 @@ def is_valid_folder_name(name: str) -> bool:
         return False
 
     # Check for invalid characters
-    if any(c in name for c in ['(', ')', '[', ']', '{', '}', '"', "'", '=', '?', '*', '%']):
+    if any(c in name for c in ["(", ")", "[", "]", "{", "}", '"', "'", "=", "?", "*", "%"]):
         return False
 
     # Check for numeric-only or very short names
@@ -110,7 +151,7 @@ class EmailClient:
         self.connection_pool = IMAPConnectionPool(
             **self.performance_config.get_connection_pool_config(),
             ssl_context=self.imap_ssl_context,
-            use_starttls=self.email_server.start_ssl and not self.email_server.use_ssl
+            use_starttls=self.email_server.start_ssl and not self.email_server.use_ssl,
         )
         self.parallel_processor = ParallelFolderProcessor(**self.performance_config.get_parallel_processor_config())
 
@@ -264,16 +305,20 @@ class EmailClient:
         """Get a single email by UID - unified method used by both streaming and direct retrieval"""
 
         async def _fetch_and_parse(imap_conn) -> dict[str, Any] | None:
-            raw_email, flags_data = await self._fetch_email_data(imap_conn, uid, by_uid=True, include_flags=True)
+            try:
+                raw_email, flags_data = await self._fetch_email_data(imap_conn, uid, by_uid=True, include_flags=True)
 
-            if raw_email:
-                try:
-                    return self._parse_email_data(raw_email, uid, flags_data, output_format, truncate_body)
-                except Exception as e:
-                    logger.error(f"Error parsing email {uid}: {e}")
+                if raw_email:
+                    try:
+                        return self._parse_email_data(raw_email, uid, flags_data, output_format, truncate_body)
+                    except Exception as e:
+                        logger.error(f"Error parsing email {uid}: {e}")
+                        return None
+                else:
+                    logger.warning(f"No email content found for UID {uid} - email may have been deleted")
                     return None
-            else:
-                logger.error(f"No email content found for UID {uid}")
+            except Exception as e:
+                logger.error(f"Error fetching email {uid}: {e}")
                 return None
 
         # Use provided IMAP connection or create a new one
@@ -351,6 +396,14 @@ class EmailClient:
         subject = email_message.get("Subject", "")
         sender = email_message.get("From", "")
         date_str = email_message.get("Date", "")
+
+        # Convert Header objects to strings
+        if hasattr(subject, "__str__"):
+            subject = str(subject)
+        if hasattr(sender, "__str__"):
+            sender = str(sender)
+        if hasattr(date_str, "__str__"):
+            date_str = str(date_str)
 
         # Parse date
         try:
@@ -718,12 +771,17 @@ class EmailClient:
                     message_id_str = message_id.decode("utf-8") if isinstance(message_id, bytes) else message_id
 
                     # Use unified get_single_email method with shared IMAP connection
-                    email_data = await self.get_single_email(message_id_str, output_format, truncate_body, imap=imap)
+                    try:
+                        email_data = await self.get_single_email(
+                            message_id_str, output_format, truncate_body, imap=imap
+                        )
 
-                    if email_data:
-                        yield email_data
-                    else:
-                        logger.error(f"Failed to retrieve email with UID {message_id_str}")
+                        if email_data:
+                            yield email_data
+                        else:
+                            logger.warning(f"Failed to retrieve email with UID {message_id_str} - skipping")
+                    except Exception as e:
+                        logger.warning(f"Error retrieving email {message_id_str}: {e} - skipping")
 
                 except Exception as e:
                     logger.error(f"Error processing email {message_id}: {e!s}")
@@ -920,7 +978,11 @@ class EmailClient:
                     if folder["can_select"]:
                         # Skip folders with invalid names that can't be selected
                         folder_name = folder.get("name")
-                        if not folder_name or not isinstance(folder_name, str) or any(c in folder_name for c in ['(', ')', '[', ']', '{', '}', '"', "'"]):
+                        if (
+                            not folder_name
+                            or not isinstance(folder_name, str)
+                            or any(c in folder_name for c in ["(", ")", "[", "]", "{", "}", '"', "'"])
+                        ):
                             folder["total_messages"] = 0
                             folder["unseen_messages"] = 0
                             folder["recent_messages"] = 0
@@ -936,9 +998,9 @@ class EmailClient:
                                         status_line = status_line.decode("utf-8")
 
                                     # Parse status response
-                                    messages_match = re.search(r'MESSAGES\s+(\d+)', status_line)
-                                    unseen_match = re.search(r'UNSEEN\s+(\d+)', status_line)
-                                    recent_match = re.search(r'RECENT\s+(\d+)', status_line)
+                                    messages_match = re.search(r"MESSAGES\s+(\d+)", status_line)
+                                    unseen_match = re.search(r"UNSEEN\s+(\d+)", status_line)
+                                    recent_match = re.search(r"RECENT\s+(\d+)", status_line)
 
                                     folder["total_messages"] = int(messages_match.group(1)) if messages_match else 0
                                     folder["unseen_messages"] = int(unseen_match.group(1)) if unseen_match else 0
@@ -1230,6 +1292,7 @@ class ClassicEmailHandler(EmailHandler):
         """Test basic connection to email server."""
         try:
             import time
+
             start_time = time.time()
             async with self.incoming_client.imap_connection() as imap_client:
                 connect_time = time.time() - start_time
@@ -1246,6 +1309,7 @@ class ClassicEmailHandler(EmailHandler):
         except Exception as e:
             logger.error(f"Connection test failed: {type(e).__name__}: {e}")
             import traceback
+
             logger.debug(f"Traceback: {traceback.format_exc()}")
             return False
 
@@ -1461,7 +1525,9 @@ class ClassicEmailHandler(EmailHandler):
         total_count = 0
 
         # Combine results from both approaches
-        all_results: list[tuple[list[EmailMetadata], int] | Exception] = results if self.performance_config.parallel_processing_enabled else sequential_results
+        all_results: list[tuple[list[EmailMetadata], int] | Exception] = (
+            results if self.performance_config.parallel_processing_enabled else sequential_results
+        )
 
         for result in all_results:  # type: ignore[assignment]
             if isinstance(result, Exception):
@@ -1572,7 +1638,9 @@ class ClassicEmailHandler(EmailHandler):
             sequential_results_list: list[tuple[list[EmailData], int] | Exception] = sequential_results
 
         # Combine results from both approaches
-        all_results: list[tuple[list[EmailData], int] | Exception] = results if self.performance_config.parallel_processing_enabled else sequential_results_list
+        all_results: list[tuple[list[EmailData], int] | Exception] = (
+            results if self.performance_config.parallel_processing_enabled else sequential_results_list
+        )
 
         # Process results and handle errors
         all_emails: list[EmailData] = []
