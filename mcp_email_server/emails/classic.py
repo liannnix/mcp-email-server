@@ -15,7 +15,7 @@ def decode_mime_header(header: str) -> str:
     """Decode MIME encoded-word headers like =?utf-8?b?....?="""
     if not header:
         return header
-    
+
     # Check if it's a MIME encoded-word
     if '=?' in header and '?=' in header:
         try:
@@ -48,7 +48,7 @@ def is_valid_folder_name(name: str) -> bool:
     """Check if folder name is valid and not an IMAP artifact."""
     if not name or not isinstance(name, str):
         return False
-    
+
     # Skip IMAP completion messages and artifacts
     invalid_patterns = [
         'completed', 'list completed', 'ok', 'bye', 'bad', 'no',
@@ -57,21 +57,21 @@ def is_valid_folder_name(name: str) -> bool:
         'rename', 'subscribe', 'unsubscribe', 'append', 'check',
         'close', 'examine', 'idle', 'namespace', 'xlist'
     ]
-    
+
     name_lower = name.lower()
-    
+
     # Check for IMAP command artifacts
     if any(pattern in name_lower for pattern in invalid_patterns):
         return False
-    
+
     # Check for invalid characters
     if any(c in name for c in ['(', ')', '[', ']', '{', '}', '"', "'", '=', '?', '*', '%']):
         return False
-    
+
     # Check for numeric-only or very short names
     if name.isdigit() or len(name.strip()) < 2:
         return False
-    
+
     return True
 
 from mcp_email_server.config import EmailServer, EmailSettings
@@ -843,12 +843,13 @@ class EmailClient:
                 logger.error(f"Invalid count response: {messages[0]}")
                 return 0
 
-    async def list_folders(self, pattern: str = "*") -> list[dict[str, Any]]:
+    async def list_folders(self, pattern: str = "*", include_stats: bool = True) -> list[dict[str, Any]]:
         """List all IMAP folders with details.
 
         Args:
             pattern: IMAP folder pattern. Use "*" for all folders including subfolders,
                     specific patterns for filtered results.
+            include_stats: Whether to include folder statistics (messages count, etc.)
         """
         async with self.imap_connection(select_folder="") as imap:
             # List folders matching pattern
@@ -913,43 +914,50 @@ class EmailClient:
                                 "can_select": True,
                             })
 
-            # Get folder statistics for selectable folders
-            for folder in folder_info:
-                if folder["can_select"]:
-                    # Skip folders with invalid names that can't be selected
-                    if not folder["name"] or any(c in folder["name"] for c in ['(', ')', '[', ']', '{', '}', '"', "'"]):
+            # Get folder statistics only if requested
+            if include_stats:
+                for folder in folder_info:
+                    if folder["can_select"]:
+                        # Skip folders with invalid names that can't be selected
+                        if not folder["name"] or any(c in folder["name"] for c in ['(', ')', '[', ']', '{', '}', '"', "'"]):
+                            folder["total_messages"] = 0
+                            folder["unseen_messages"] = 0
+                            folder["recent_messages"] = 0
+                            continue
+
+                        try:
+                            async with self.imap_connection(select_folder=folder["name"]) as folder_imap:
+                                # Get total messages
+                                status_result = await folder_imap.status(folder["name"], "(MESSAGES UNSEEN RECENT)")
+                                if status_result and status_result.result == "OK" and status_result.lines:
+                                    status_line = status_result.lines[0]
+                                    if isinstance(status_line, bytes):
+                                        status_line = status_line.decode("utf-8")
+
+                                    # Parse status response
+                                    messages_match = re.search(r'MESSAGES\s+(\d+)', status_line)
+                                    unseen_match = re.search(r'UNSEEN\s+(\d+)', status_line)
+                                    recent_match = re.search(r'RECENT\s+(\d+)', status_line)
+
+                                    folder["total_messages"] = int(messages_match.group(1)) if messages_match else 0
+                                    folder["unseen_messages"] = int(unseen_match.group(1)) if unseen_match else 0
+                                    folder["recent_messages"] = int(recent_match.group(1)) if recent_match else 0
+                                else:
+                                    folder["total_messages"] = 0
+                                    folder["unseen_messages"] = 0
+                                    folder["recent_messages"] = 0
+                        except Exception as e:
+                            logger.debug(f"Failed to get status for folder {folder['name']}: {e}")
+                            folder["total_messages"] = 0
+                            folder["unseen_messages"] = 0
+                            folder["recent_messages"] = 0
+                    else:
                         folder["total_messages"] = 0
                         folder["unseen_messages"] = 0
                         folder["recent_messages"] = 0
-                        continue
-                        
-                    try:
-                        async with self.imap_connection(select_folder=folder["name"]) as folder_imap:
-                            # Get total messages
-                            status_result = await folder_imap.status(folder["name"], "(MESSAGES UNSEEN RECENT)")
-                            if status_result and status_result.result == "OK" and status_result.lines:
-                                status_line = status_result.lines[0]
-                                if isinstance(status_line, bytes):
-                                    status_line = status_line.decode("utf-8")
-                                
-                                # Parse status response
-                                messages_match = re.search(r'MESSAGES\s+(\d+)', status_line)
-                                unseen_match = re.search(r'UNSEEN\s+(\d+)', status_line)
-                                recent_match = re.search(r'RECENT\s+(\d+)', status_line)
-                                
-                                folder["total_messages"] = int(messages_match.group(1)) if messages_match else 0
-                                folder["unseen_messages"] = int(unseen_match.group(1)) if unseen_match else 0
-                                folder["recent_messages"] = int(recent_match.group(1)) if recent_match else 0
-                            else:
-                                folder["total_messages"] = 0
-                                folder["unseen_messages"] = 0
-                                folder["recent_messages"] = 0
-                    except Exception as e:
-                        logger.debug(f"Failed to get status for folder {folder['name']}: {e}")
-                        folder["total_messages"] = 0
-                        folder["unseen_messages"] = 0
-                        folder["recent_messages"] = 0
-                else:
+            else:
+                # Add empty stats if not requested
+                for folder in folder_info:
                     folder["total_messages"] = 0
                     folder["unseen_messages"] = 0
                     folder["recent_messages"] = 0
@@ -1220,10 +1228,19 @@ class ClassicEmailHandler(EmailHandler):
     async def test_connection(self) -> bool:
         """Test basic connection to email server."""
         try:
+            import time
+            start_time = time.time()
             async with self.incoming_client.imap_connection() as imap_client:
+                connect_time = time.time() - start_time
+                logger.debug(f"Connection established in {connect_time:.2f}s")
+
                 # Just check if we can get a response from the server
                 response = await imap_client.noop()
-                logger.debug(f"NOOP response: {response}")
+                noop_time = time.time() - start_time - connect_time
+                logger.debug(f"NOOP response: {response} (took {noop_time:.2f}s)")
+
+                total_time = time.time() - start_time
+                logger.debug(f"Total connection test time: {total_time:.2f}s")
                 return response.result == "OK"
         except Exception as e:
             logger.error(f"Connection test failed: {type(e).__name__}: {e}")
@@ -1353,8 +1370,8 @@ class ClassicEmailHandler(EmailHandler):
     ) -> None:
         await self.outgoing_client.send_email(recipients, subject, body, cc, bcc)
 
-    async def list_folders(self, pattern: str = "*") -> list[dict[str, Any]]:
-        return await self.incoming_client.list_folders(pattern)
+    async def list_folders(self, pattern: str = "*", include_stats: bool = True) -> list[dict[str, Any]]:
+        return await self.incoming_client.list_folders(pattern, include_stats)
 
     async def move_to_folder(self, uid: str, target_folder: str, create_if_missing: bool = True) -> bool:
         return await self.incoming_client.move_to_folder(uid, target_folder, create_if_missing)

@@ -75,7 +75,7 @@ def accounts():
     for account in accounts:
         imap_ssl_info = f"SSL:{account.incoming.use_ssl} START:{account.incoming.start_ssl}"
         smtp_ssl_info = f"SSL:{account.outgoing.use_ssl} START:{account.outgoing.start_ssl}"
-        
+
         table.add_row(
             account.account_name,
             account.email_address,
@@ -86,7 +86,7 @@ def accounts():
         )
 
     console.print(table)
-    
+
     # Show additional account details
     console.print("\n[bold]Account Details:[/bold]")
     for account in accounts:
@@ -132,7 +132,7 @@ def folders(
         total = folder.get('total_messages', 0)
         unread = folder.get('unseen_messages', 0)
         recent = folder.get('recent_messages', 0)
-        
+
         table.add_row(
             folder['name'],
             str(total),
@@ -186,7 +186,7 @@ def emails(
             size_str = f"{size_kb:.1f} KB"
         else:
             size_str = f"{size_kb / 1024:.1f} MB"
-        
+
         # Format flags
         flags = []
         if email.is_read:
@@ -199,7 +199,7 @@ def emails(
             flags.append("↩️ Answered")
         if email.has_attachments:
             flags.append("📎 Attachments")
-        
+
         console.print(f"{i}. [bold]{email.subject}[/bold]")
         console.print(f"   From: {email.sender}")
         console.print(f"   Date: {email.date.strftime('%Y-%m-%d %H:%M') if email.date else 'Unknown'}")
@@ -252,7 +252,7 @@ def search(
             size_str = f"{size_kb:.1f} KB"
         else:
             size_str = f"{size_kb / 1024:.1f} MB"
-        
+
         # Format flags
         flags = []
         if email.is_read:
@@ -265,7 +265,7 @@ def search(
             flags.append("↩️ Answered")
         if email.has_attachments:
             flags.append("📎 Attachments")
-        
+
         console.print(f"{i}. [bold]{email.subject}[/bold]")
         console.print(f"   From: {email.sender}")
         console.print(f"   Date: {email.date.strftime('%Y-%m-%d %H:%M') if email.date else 'Unknown'}")
@@ -296,10 +296,10 @@ def test(
             handler = dispatch_handler(account_name)
             # Simple connection test first
             success = asyncio.run(handler.test_connection())
-            
+
             if success:
-                folders = asyncio.run(handler.list_folders("*"))
-                
+                folders = asyncio.run(handler.list_folders("*", include_stats=False))
+
                 console.print("[green]✅ Connection test successful![/green]")
                 console.print(f"   • Folders found: [bold]{len(folders)}[/bold]")
 

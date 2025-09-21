@@ -77,23 +77,30 @@ class IMAPConnectionPool:
         else:
             # Use SSL context if provided
             connection = aioimaplib.IMAP4_SSL(host=host, port=port, timeout=self.timeout, ssl_context=self.ssl_context)
-        
+
         # Wait for connection to be established
         await connection._client_task
-        await asyncio.sleep(0.5)
+        await connection.wait_hello_from_server()
 
         # Login
-        response = await connection.login(username, password)
-        if response.result != "OK":
-            raise ConnectionError(f"Login failed: {response}")
+        try:
+            response = await connection.login(username, password)
+            if response.result != "OK":
+                raise ConnectionError(f"Login failed: {response}")
+        except Exception as e:
+            logger.error(f"Login error: {e}")
+            raise
 
         return connection
 
     async def _is_connection_valid(self, connection: aioimaplib.IMAP4_SSL) -> bool:
         """Проверить валидность соединения"""
         try:
-            response = await connection.noop()
-            return hasattr(response, 'result') and response.result == "OK"
+            # Check if connection is in authenticated state
+            if hasattr(connection, '_state') and connection._state == "authenticated":
+                response = await connection.noop()
+                return hasattr(response, 'result') and response.result == "OK"
+            return False
         except Exception:
             return False
 
@@ -105,7 +112,7 @@ class IMAPConnectionPool:
             logger.debug(f"Error during logout: {e}")
         finally:
             try:
-                connection.close()
+                await connection.close()
             except Exception as e:
                 logger.debug(f"Error closing connection: {e}")
 
