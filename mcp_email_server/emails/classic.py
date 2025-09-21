@@ -27,6 +27,9 @@ def decode_mime_header(header: str) -> str:
     if not header:
         return header
 
+    # First, join multiline headers by removing line breaks and extra spaces
+    header = " ".join(header.split())
+
     # Check if it's a MIME encoded-word
     if "=?" in header and "?=" in header:
         try:
@@ -60,7 +63,7 @@ def decode_mime_header(header: str) -> str:
                         decoded_parts.append(part)
 
             # Join and clean up the result
-            result = " ".join(decoded_parts)
+            result = "".join(decoded_parts)  # Join without spaces for proper concatenation
             # Remove extra spaces and normalize
             result = " ".join(result.split())
             return result
@@ -356,12 +359,20 @@ class EmailClient:
 
         # Extract headers
         subject, sender, date = self._parse_email_headers(email_message)
+        
+        # Decode MIME encoded headers
+        subject = decode_mime_header(subject)
+        sender = decode_mime_header(sender)
 
         # Extract recipients (To, Cc)
         to = email_message.get("To", "")
         cc = email_message.get("Cc", "")
         recipients = []
         from email.utils import getaddresses
+
+        # Decode MIME encoded recipient fields
+        to = decode_mime_header(to)
+        cc = decode_mime_header(cc)
 
         if to:
             recipients.extend([addr[1] for addr in getaddresses([to])])
@@ -560,6 +571,9 @@ class EmailClient:
                     subject = subject.decode("utf-8")
                 except UnicodeDecodeError:
                     subject = subject.decode("utf-8", errors="replace")
+            # Join multiline subject before decoding
+            if isinstance(subject, str):
+                subject = " ".join(subject.split())
             # Decode MIME encoded subject
             subject = decode_mime_header(subject)
 
@@ -591,6 +605,11 @@ class EmailClient:
             to = msg.get("To", "")
             cc = msg.get("Cc", "")
             recipients = []
+            
+            # Decode MIME encoded recipient fields
+            to = decode_mime_header(to)
+            cc = decode_mime_header(cc)
+            
             if to:
                 from email.utils import getaddresses
 
