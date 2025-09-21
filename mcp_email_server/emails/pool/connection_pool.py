@@ -83,13 +83,16 @@ class IMAPConnectionPool:
         await connection.wait_hello_from_server()
 
         # Login
+        def _raise_login_error(message: str) -> None:
+            logger.error(message)
+            raise ConnectionError(message)
+
         try:
             response = await connection.login(username, password)
             if response.result != "OK":
-                raise ConnectionError(f"Login failed: {response}")
+                _raise_login_error(f"Login failed: {response}")
         except Exception as e:
-            logger.error(f"Login error: {e}")
-            raise
+            _raise_login_error(f"Login error: {e}")
 
         return connection
 

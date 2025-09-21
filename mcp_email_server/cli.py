@@ -147,7 +147,7 @@ def folders(
 
 
 @app.command()
-def emails(
+def metadata(
     account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
     folder: str = typer.Option("INBOX", "--folder", "-f", help="Folder name"),
     page: int = typer.Option(1, "--page", "-p", help="Page number"),
@@ -182,10 +182,7 @@ def emails(
     for i, email in enumerate(response.emails, 1):
         # Format size in human-readable format
         size_kb = email.size / 1024
-        if size_kb < 1024:
-            size_str = f"{size_kb:.1f} KB"
-        else:
-            size_str = f"{size_kb / 1024:.1f} MB"
+        size_str = f"{size_kb:.1f} KB" if size_kb < 1024 else f"{size_kb / 1024:.1f} MB"
 
         # Format flags
         flags = []
@@ -198,6 +195,69 @@ def emails(
         if email.is_answered:
             flags.append("↩️ Answered")
         if email.has_attachments:
+            flags.append("📎 Attachments")
+
+        console.print(f"{i}. [bold]{email.subject}[/bold]")
+        console.print(f"   From: {email.sender}")
+        console.print(f"   Date: {email.date.strftime('%Y-%m-%d %H:%M') if email.date else 'Unknown'}")
+        console.print(f"   Size: {size_str}")
+        console.print(f"   UID: [cyan]{email.uid}[/cyan]")
+        if flags:
+            console.print(f"   Flags: {', '.join(flags)}")
+        if hasattr(email, 'snippet') and email.snippet:
+            console.print(f"   Preview: {email.snippet[:100]}...")
+        console.print()
+
+
+@app.command()
+def emails(
+    account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
+    folder: str = typer.Option("INBOX", "--folder", "-f", help="Folder name"),
+    page: int = typer.Option(1, "--page", "-p", help="Page number"),
+    page_size: int = typer.Option(10, "--size", "-s", help="Page size"),
+    order: str = typer.Option("desc", "--order", "-o", help="Sort order: asc/desc")
+):
+    """List emails with full content."""
+    account_name = get_account_name(account_name)
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        transient=True,
+    ) as progress:
+        progress.add_task(description=f"Fetching emails from {folder}...", total=None)
+
+        handler = dispatch_handler(account_name)
+        response = asyncio.run(handler.get_emails(
+            page=page,
+            page_size=page_size,
+            order=order,
+            folder=folder
+        ))
+
+    console.print(f"📧 [bold]Emails in {folder}[/bold] (Page {page}, Total: {response.total})")
+    console.print("-" * 80)
+
+    if not response.emails:
+        console.print("[yellow]No emails found[/yellow]")
+        return
+
+    for i, email in enumerate(response.emails, 1):
+        # Format size based on body length for EmailData
+        size_kb = len(email.body) / 1024
+        size_str = f"{size_kb:.1f} KB" if size_kb < 1024 else f"{size_kb / 1024:.1f} MB"
+
+        # Format flags
+        flags = []
+        if email.is_read:
+            flags.append("📖 Read")
+        else:
+            flags.append("📨 Unread")
+        if email.is_flagged:
+            flags.append("🚩 Flagged")
+        if email.is_answered:
+            flags.append("↩️ Answered")
+        if email.attachments:
             flags.append("📎 Attachments")
 
         console.print(f"{i}. [bold]{email.subject}[/bold]")
@@ -246,12 +306,9 @@ def search(
         return
 
     for i, email in enumerate(response.emails, 1):
-        # Format size in human-readable format
-        size_kb = email.size / 1024
-        if size_kb < 1024:
-            size_str = f"{size_kb:.1f} KB"
-        else:
-            size_str = f"{size_kb / 1024:.1f} MB"
+        # Format size based on body length for EmailData
+        size_kb = len(email.body) / 1024
+        size_str = f"{size_kb:.1f} KB" if size_kb < 1024 else f"{size_kb / 1024:.1f} MB"
 
         # Format flags
         flags = []
@@ -263,7 +320,7 @@ def search(
             flags.append("🚩 Flagged")
         if email.is_answered:
             flags.append("↩️ Answered")
-        if email.has_attachments:
+        if email.attachments:
             flags.append("📎 Attachments")
 
         console.print(f"{i}. [bold]{email.subject}[/bold]")

@@ -10,6 +10,14 @@ from typing import Any
 import aioimaplib
 import aiosmtplib
 
+from mcp_email_server.config import EmailServer, EmailSettings
+from mcp_email_server.config_perf.performance import PerformanceConfig
+from mcp_email_server.emails import EmailHandler
+from mcp_email_server.emails.models import EmailData, EmailMetadata, EmailMetadataPageResponse, EmailPageResponse
+from mcp_email_server.emails.parallel import ParallelFolderProcessor
+from mcp_email_server.emails.pool.connection_pool import IMAPConnectionPool
+from mcp_email_server.log import logger
+
 
 def decode_mime_header(header: str) -> str:
     """Decode MIME encoded-word headers like =?utf-8?b?....?="""
@@ -72,15 +80,7 @@ def is_valid_folder_name(name: str) -> bool:
     if name.isdigit() or len(name.strip()) < 2:
         return False
 
-    return True
-
-from mcp_email_server.config import EmailServer, EmailSettings
-from mcp_email_server.config_perf.performance import PerformanceConfig
-from mcp_email_server.emails import EmailHandler
-from mcp_email_server.emails.models import EmailData, EmailMetadata, EmailMetadataPageResponse, EmailPageResponse
-from mcp_email_server.emails.parallel import ParallelFolderProcessor
-from mcp_email_server.emails.pool.connection_pool import IMAPConnectionPool
-from mcp_email_server.log import logger
+    return not (name.isdigit() or len(name.strip()) < 2)
 
 
 class EmailClient:
@@ -919,14 +919,15 @@ class EmailClient:
                 for folder in folder_info:
                     if folder["can_select"]:
                         # Skip folders with invalid names that can't be selected
-                        if not folder["name"] or any(c in folder["name"] for c in ['(', ')', '[', ']', '{', '}', '"', "'"]):
+                        folder_name = folder.get("name")
+                        if not folder_name or not isinstance(folder_name, str) or any(c in folder_name for c in ['(', ')', '[', ']', '{', '}', '"', "'"]):
                             folder["total_messages"] = 0
                             folder["unseen_messages"] = 0
                             folder["recent_messages"] = 0
                             continue
 
                         try:
-                            async with self.imap_connection(select_folder=folder["name"]) as folder_imap:
+                            async with self.imap_connection(select_folder=folder_name) as folder_imap:
                                 # Get total messages
                                 status_result = await folder_imap.status(folder["name"], "(MESSAGES UNSEEN RECENT)")
                                 if status_result and status_result.result == "OK" and status_result.lines:
@@ -1241,7 +1242,7 @@ class ClassicEmailHandler(EmailHandler):
 
                 total_time = time.time() - start_time
                 logger.debug(f"Total connection test time: {total_time:.2f}s")
-                return response.result == "OK"
+                return bool(response.result == "OK")
         except Exception as e:
             logger.error(f"Connection test failed: {type(e).__name__}: {e}")
             import traceback

@@ -58,13 +58,14 @@ class EmailHandler(abc.ABC):
         """
 
     @abc.abstractmethod
-    async def list_folders(self, pattern: str = "*") -> list[dict[str, Any]]:
+    async def list_folders(self, pattern: str = "*", include_stats: bool = True) -> list[dict[str, Any]]:
         """
         List available folders
 
         Args:
             pattern: IMAP folder pattern. Use "*" for all folders including subfolders,
                     specific patterns for filtered results.
+            include_stats: Whether to include folder statistics (messages count, etc.)
         """
 
     @abc.abstractmethod
