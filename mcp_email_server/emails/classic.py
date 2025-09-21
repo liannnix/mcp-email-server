@@ -18,6 +18,9 @@ from mcp_email_server.emails.parallel import ParallelFolderProcessor
 from mcp_email_server.emails.pool.connection_pool import IMAPConnectionPool
 from mcp_email_server.log import logger
 
+# Special value to indicate search across all folders
+ALL_FOLDERS = ""
+
 
 def decode_mime_header(header: str) -> str:
     """Decode MIME encoded-word headers like =?utf-8?b?....?="""
@@ -156,7 +159,7 @@ class EmailClient:
         self.parallel_processor = ParallelFolderProcessor(**self.performance_config.get_parallel_processor_config())
 
     @asynccontextmanager
-    async def imap_connection(self, select_folder: str = "INBOX"):
+    async def imap_connection(self, select_folder: str = ALL_FOLDERS):
         """Reusable IMAP connection context manager with connection pool support"""
         if self.performance_config.connection_pool_enabled:
             # Use connection pool
@@ -308,7 +311,12 @@ class EmailClient:
         return raw_email, flags_data
 
     async def get_single_email(
-        self, uid: str, output_format: str = "html", truncate_body: int | None = None, imap=None
+        self,
+        uid: str,
+        output_format: str = "html",
+        truncate_body: int | None = None,
+        imap=None,
+        folder: str | None = None,
     ) -> dict[str, Any] | None:
         """Get a single email by UID - unified method used by both streaming and direct retrieval"""
 
@@ -333,7 +341,7 @@ class EmailClient:
         if imap is not None:
             return await _fetch_and_parse(imap)
         else:
-            async with self.imap_connection() as imap:
+            async with self.imap_connection(select_folder=folder) as imap:
                 return await _fetch_and_parse(imap)
 
     def _parse_email_data(
@@ -639,7 +647,23 @@ class EmailClient:
         folder: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Stream email metadata without body content."""
-        effective_folder = folder or "INBOX"
+        effective_folder = folder or ALL_FOLDERS
+
+        # If searching across all folders, use the all-folders method
+        if effective_folder == ALL_FOLDERS:
+            async for email_data in self._stream_emails_from_all_folders(
+                before=before,
+                since=since,
+                subject=subject,
+                from_address=from_address,
+                to_address=to_address,
+                unread_only=unread_only,
+                flagged_only=flagged_only,
+            ):
+                yield email_data
+            return
+
+        # Search in specific folder
         async with self.imap_connection(select_folder=effective_folder) as imap:
             search_criteria = self._build_search_criteria(
                 before,
@@ -705,7 +729,7 @@ class EmailClient:
         truncate_body: int | None = None,
         folder: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
-        effective_folder = folder or "INBOX"
+        effective_folder = folder or ALL_FOLDERS
         async with self.imap_connection(select_folder=effective_folder) as imap:
             search_criteria = self._build_search_criteria(
                 before, since, subject, body, text, from_address, to_address, unread_only, flagged_only
@@ -876,38 +900,116 @@ class EmailClient:
         flagged_only: bool = False,
         folder: str | None = None,
     ) -> int:
-        async with self.imap_connection(select_folder=folder or "INBOX") as imap:
-            search_criteria = self._build_search_criteria(
-                before, since, subject, body, text, from_address, to_address, unread_only, flagged_only
-            )
-            logger.info(f"Count: Search criteria: {search_criteria}")
-            # Search for messages and count them - use UID SEARCH for consistency
-            response, messages = await imap.uid_search(*search_criteria)
+        effective_folder = folder or ALL_FOLDERS
 
-            # Check if search failed
-            if response and hasattr(response, "result") and response.result != "OK":
-                logger.error(f"IMAP count search failed with result: {response.result}")
-                logger.error(f"Search criteria: {search_criteria}")
-                return 0
+        # If searching across all folders, use parallel processing
+        if effective_folder == ALL_FOLDERS:
+            # Get list of all folders
+            folders = await self.list_folders("*")
+            selectable_folders = [folder_info["name"] for folder_info in folders if folder_info.get("can_select", True)]
 
-            if not messages or not messages[0]:
-                return 0
+            total_count = 0
+            for folder_name in selectable_folders:
+                try:
+                    async with self.imap_connection(select_folder=folder_name) as imap:
+                        search_criteria = self._build_search_criteria(
+                            before, since, subject, body, text, from_address, to_address, unread_only, flagged_only
+                        )
+                        response, messages = await imap.uid_search(*search_criteria)
 
-            # Validate we have UIDs, not an error message
+                        if response and hasattr(response, "result") and response.result != "OK":
+                            logger.warning(f"IMAP count search failed in folder {folder_name}: {response.result}")
+                            continue
+
+                        if not messages or not messages[0]:
+                            continue
+
+                        # Validate we have UIDs, not an error message
+                        try:
+                            potential_ids = messages[0].split()
+                            if potential_ids:
+                                # Check first ID is numeric
+                                first_id = (
+                                    potential_ids[0].decode("utf-8")
+                                    if isinstance(potential_ids[0], bytes)
+                                    else str(potential_ids[0])
+                                )
+                                int(first_id)
+                            total_count += len(potential_ids)
+                        except (ValueError, AttributeError):
+                            logger.warning(f"Invalid count response in folder {folder_name}: {messages[0]}")
+                            continue
+                except Exception as e:
+                    logger.warning(f"Failed to count emails in folder {folder_name}: {e}")
+                    continue
+
+            return total_count
+        else:
+            # Search in specific folder
+            async with self.imap_connection(select_folder=effective_folder) as imap:
+                search_criteria = self._build_search_criteria(
+                    before, since, subject, body, text, from_address, to_address, unread_only, flagged_only
+                )
+                logger.info(f"Count: Search criteria: {search_criteria}")
+                # Search for messages and count them - use UID SEARCH for consistency
+                response, messages = await imap.uid_search(*search_criteria)
+
+                # Check if search failed
+                if response and hasattr(response, "result") and response.result != "OK":
+                    logger.error(f"IMAP count search failed with result: {response.result}")
+                    logger.error(f"Search criteria: {search_criteria}")
+                    return 0
+
+                if not messages or not messages[0]:
+                    return 0
+
+                # Validate we have UIDs, not an error message
+                try:
+                    potential_ids = messages[0].split()
+                    if potential_ids:
+                        # Check first ID is numeric
+                        first_id = (
+                            potential_ids[0].decode("utf-8")
+                            if isinstance(potential_ids[0], bytes)
+                            else str(potential_ids[0])
+                        )
+                        int(first_id)
+                    return len(potential_ids)
+                except (ValueError, AttributeError):
+                    logger.error(f"Invalid count response: {messages[0]}")
+                    return 0
+
+    async def _stream_emails_from_all_folders(
+        self,
+        before: datetime | None = None,
+        since: datetime | None = None,
+        subject: str | None = None,
+        from_address: str | None = None,
+        to_address: str | None = None,
+        unread_only: bool = False,
+        flagged_only: bool = False,
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        """Stream emails from all folders."""
+        # Get list of all folders
+        folders = await self.list_folders("*")
+        selectable_folders = [folder_info["name"] for folder_info in folders if folder_info.get("can_select", True)]
+
+        for folder_name in selectable_folders:
             try:
-                potential_ids = messages[0].split()
-                if potential_ids:
-                    # Check first ID is numeric
-                    first_id = (
-                        potential_ids[0].decode("utf-8")
-                        if isinstance(potential_ids[0], bytes)
-                        else str(potential_ids[0])
-                    )
-                    int(first_id)
-                return len(potential_ids)
-            except (ValueError, AttributeError):
-                logger.error(f"Invalid count response: {messages[0]}")
-                return 0
+                async for email_data in self.get_emails_metadata_stream(
+                    before=before,
+                    since=since,
+                    subject=subject,
+                    from_address=from_address,
+                    to_address=to_address,
+                    unread_only=unread_only,
+                    flagged_only=flagged_only,
+                    folder=folder_name,
+                ):
+                    yield email_data
+            except Exception as e:
+                logger.warning(f"Failed to stream emails from folder {folder_name}: {e}")
+                continue
 
     async def list_folders(self, pattern: str = "*", include_stats: bool = True) -> list[dict[str, Any]]:
         """List all IMAP folders with details.
@@ -1094,9 +1196,11 @@ class EmailClient:
             logger.error(f"Error moving email {uid} to {target_folder}: {e}")
             return False
 
-    async def get_email_by_uid(self, uid: str, output_format: str = "html") -> dict[str, Any] | None:
+    async def get_email_by_uid(
+        self, uid: str, output_format: str = "html", folder: str | None = None
+    ) -> dict[str, Any] | None:
         """Get a single email by its UID without truncation."""
-        return await self.get_single_email(uid, output_format, truncate_body=None)
+        return await self.get_single_email(uid, output_format, truncate_body=None, folder=folder)
 
     def _normalize_flags(self, flags: list[str]) -> list[str]:
         """Normalize flag format - ensure proper backslash prefix for system flags."""
@@ -1449,8 +1553,10 @@ class ClassicEmailHandler(EmailHandler):
     async def move_to_folder(self, uid: str, target_folder: str, create_if_missing: bool = True) -> bool:
         return await self.incoming_client.move_to_folder(uid, target_folder, create_if_missing)
 
-    async def get_email_by_uid(self, uid: str, output_format: str = "html") -> dict[str, Any] | None:
-        return await self.incoming_client.get_email_by_uid(uid, output_format)
+    async def get_email_by_uid(
+        self, uid: str, output_format: str = "html", folder: str | None = None
+    ) -> dict[str, Any] | None:
+        return await self.incoming_client.get_email_by_uid(uid, output_format, folder=folder)
 
     async def add_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Add flags to emails."""
