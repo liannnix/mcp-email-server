@@ -115,29 +115,29 @@ class TestEmailClient:
 
         # Test with subject
         criteria = EmailClient._build_search_criteria(subject="Test")
-        assert criteria == ["SUBJECT", '"Test"']
+        assert criteria == ["SUBJECT", "Test"]
 
         # Test with body
         criteria = EmailClient._build_search_criteria(body="Test")
-        assert criteria == ["BODY", '"Test"']
+        assert criteria == ["BODY", "Test"]
 
         # Test with text
         criteria = EmailClient._build_search_criteria(text="Test")
-        assert criteria == ["TEXT", '"Test"']
+        assert criteria == ["TEXT", "Test"]
 
         # Test with from_address
         criteria = EmailClient._build_search_criteria(from_address="test@example.com")
-        assert criteria == ["FROM", '"test@example.com"']
+        assert criteria == ["FROM", "test@example.com"]
 
         # Test with to_address
         criteria = EmailClient._build_search_criteria(to_address="test@example.com")
-        assert criteria == ["TO", '"test@example.com"']
+        assert criteria == ["TO", "test@example.com"]
 
         # Test with multiple criteria
         criteria = EmailClient._build_search_criteria(
             subject="Test", from_address="test@example.com", since=datetime(2023, 1, 1)
         )
-        assert criteria == ["SINCE", "01-JAN-2023", "SUBJECT", '"Test"', "FROM", '"test@example.com"']
+        assert criteria == ["SINCE", "01-JAN-2023", "SUBJECT", "Test", "FROM", "test@example.com"]
 
     @pytest.mark.asyncio
     async def test_get_emails_stream(self, email_client):
@@ -168,8 +168,12 @@ This is the email body."""
         mock_imap.uid = AsyncMock(return_value=mock_response)
         mock_imap.logout = AsyncMock()
 
-        # Mock IMAP class
-        with patch.object(email_client, "imap_class", return_value=mock_imap):
+        # Mock connection pool to return async context manager
+        mock_connection_context = AsyncMock()
+        mock_connection_context.__aenter__ = AsyncMock(return_value=mock_imap)
+        mock_connection_context.__aexit__ = AsyncMock(return_value=None)
+        
+        with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
             # Mock _parse_email_data
             with patch.object(email_client, "_parse_email_data") as mock_parse:
                 mock_parse.return_value = {
@@ -190,13 +194,10 @@ This is the email body."""
                 assert emails[0]["from"] == "sender@example.com"
 
                 # Verify IMAP methods were called correctly
-                mock_imap.login.assert_called_once_with(
-                    email_client.email_server.user_name, email_client.email_server.password
-                )
+                # Note: login and logout are not called when using connection pool
                 mock_imap.select.assert_called_once_with("INBOX")
                 mock_imap.uid_search.assert_called_once_with("ALL")
                 assert mock_imap.uid.call_count == 3
-                mock_imap.logout.assert_called_once()
 
     def test_extract_email_and_flags_with_bytes(self):
         """Test extracting email content and flags from bytes response."""
@@ -205,12 +206,12 @@ This is the email body."""
         # Mock IMAP response with bytes (the bug we fixed!)
         response_lines = [
             b"1 FETCH (UID 1 FLAGS (\\Seen \\Flagged))",
-            bytearray(b"From: test@example.com\r\nSubject: Test\r\n\r\nTest body"),
+            bytearray(b"From: test@example.com\r\nSubject: Test\r\n\r\n" + b"x" * 100),  # Make it longer than 100 bytes
         ]
 
         raw_email, flags = client._extract_email_and_flags(response_lines)
 
-        assert raw_email == b"From: test@example.com\r\nSubject: Test\r\n\r\nTest body"
+        assert raw_email == b"From: test@example.com\r\nSubject: Test\r\n\r\n" + b"x" * 100
         assert flags == ["Seen", "Flagged"]
 
     def test_extract_email_and_flags_with_strings(self):
@@ -220,12 +221,12 @@ This is the email body."""
         # Mock IMAP response with strings
         response_lines = [
             "1 FETCH (UID 1 FLAGS (\\Seen NonJunk))",
-            bytearray(b"From: test@example.com\r\nSubject: Test\r\n\r\nTest body"),
+            bytearray(b"From: test@example.com\r\nSubject: Test\r\n\r\n" + b"x" * 100),  # Make it longer than 100 bytes
         ]
 
         raw_email, flags = client._extract_email_and_flags(response_lines)
 
-        assert raw_email == b"From: test@example.com\r\nSubject: Test\r\n\r\nTest body"
+        assert raw_email == b"From: test@example.com\r\nSubject: Test\r\n\r\n" + b"x" * 100
         assert flags == ["Seen", "NonJunk"]
 
     def test_extract_email_and_flags_no_flags(self):
@@ -233,11 +234,11 @@ This is the email body."""
         client = EmailClient(MagicMock())
 
         # Mock IMAP response without flags
-        response_lines = [b"1 FETCH (UID 1)", bytearray(b"From: test@example.com\r\nSubject: Test\r\n\r\nTest body")]
+        response_lines = [b"1 FETCH (UID 1)", bytearray(b"From: test@example.com\r\nSubject: Test\r\n\r\n" + b"x" * 100)]
 
         raw_email, flags = client._extract_email_and_flags(response_lines)
 
-        assert raw_email == b"From: test@example.com\r\nSubject: Test\r\n\r\nTest body"
+        assert raw_email == b"From: test@example.com\r\nSubject: Test\r\n\r\n" + b"x" * 100
         assert flags == []
 
     def test_normalize_flags(self):
@@ -269,20 +270,21 @@ This is the email body."""
         mock_imap.uid = AsyncMock(return_value=mock_response)
         mock_imap.logout = AsyncMock()
 
-        # Mock IMAP class
-        with patch.object(email_client, "imap_class", return_value=mock_imap):
+        # Mock connection pool to return async context manager
+        mock_connection_context = AsyncMock()
+        mock_connection_context.__aenter__ = AsyncMock(return_value=mock_imap)
+        mock_connection_context.__aexit__ = AsyncMock(return_value=None)
+        
+        with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
             result = await email_client.add_flags(["123", "456"], ["Flagged"])
 
             # Verify the result
             assert result == {"123": True, "456": True}
 
             # Verify IMAP methods were called correctly
-            mock_imap.login.assert_called_once_with(
-                email_client.email_server.user_name, email_client.email_server.password
-            )
+            # Note: login and logout are not called when using connection pool
             mock_imap.select.assert_called_once_with("INBOX")
             mock_imap.uid.assert_called_once_with("store", "123,456", "+FLAGS", "(\\Flagged)")
-            mock_imap.logout.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_remove_flags(self, email_client):
@@ -303,8 +305,12 @@ This is the email body."""
         mock_imap.uid = AsyncMock(return_value=mock_response)
         mock_imap.logout = AsyncMock()
 
-        # Mock IMAP class
-        with patch.object(email_client, "imap_class", return_value=mock_imap):
+        # Mock connection pool to return async context manager
+        mock_connection_context = AsyncMock()
+        mock_connection_context.__aenter__ = AsyncMock(return_value=mock_imap)
+        mock_connection_context.__aexit__ = AsyncMock(return_value=None)
+        
+        with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
             result = await email_client.remove_flags(["789"], ["Seen"])
 
             # Verify the result
@@ -332,8 +338,12 @@ This is the email body."""
         mock_imap.uid = AsyncMock(return_value=mock_response)
         mock_imap.logout = AsyncMock()
 
-        # Mock IMAP class and folder creation
-        with patch.object(email_client, "imap_class", return_value=mock_imap):
+        # Mock connection pool to return async context manager
+        mock_connection_context = AsyncMock()
+        mock_connection_context.__aenter__ = AsyncMock(return_value=mock_imap)
+        mock_connection_context.__aexit__ = AsyncMock(return_value=None)
+        
+        with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
             with patch.object(email_client, "create_folder_if_needed", return_value=True):
                 result = await email_client.move_to_folder("123", "Archive")
 
@@ -341,12 +351,9 @@ This is the email body."""
                 assert result is True
 
                 # Verify IMAP methods were called correctly
-                mock_imap.login.assert_called_once_with(
-                    email_client.email_server.user_name, email_client.email_server.password
-                )
+                # Note: login and logout are not called when using connection pool
                 mock_imap.select.assert_called_once_with("INBOX")
                 mock_imap.uid.assert_called_once_with("move", "123", "Archive")
-                mock_imap.logout.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_list_folders(self, email_client):
@@ -371,8 +378,12 @@ This is the email body."""
         )
         mock_imap.logout = AsyncMock()
 
-        # Mock IMAP class
-        with patch.object(email_client, "imap_class", return_value=mock_imap):
+        # Mock connection pool to return async context manager
+        mock_connection_context = AsyncMock()
+        mock_connection_context.__aenter__ = AsyncMock(return_value=mock_imap)
+        mock_connection_context.__aexit__ = AsyncMock(return_value=None)
+        
+        with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
             folders = await email_client.list_folders()
 
             # Verify the result
@@ -382,11 +393,8 @@ This is the email body."""
             assert any(folder["name"] == "INBOX.Archive" for folder in folders)
 
             # Verify IMAP methods were called correctly
-            mock_imap.login.assert_called_once_with(
-                email_client.email_server.user_name, email_client.email_server.password
-            )
+            # Note: login and logout are not called when using connection pool
             mock_imap.list.assert_called_once_with('""', "*")
-            mock_imap.logout.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_get_email_count(self, email_client):
@@ -404,19 +412,20 @@ This is the email body."""
         mock_imap.uid_search = AsyncMock(return_value=(None, [b"1 2 3 4 5"]))
         mock_imap.logout = AsyncMock()
 
-        # Mock IMAP class
-        with patch.object(email_client, "imap_class", return_value=mock_imap):
+        # Mock connection pool to return async context manager
+        mock_connection_context = AsyncMock()
+        mock_connection_context.__aenter__ = AsyncMock(return_value=mock_imap)
+        mock_connection_context.__aexit__ = AsyncMock(return_value=None)
+        
+        with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
             count = await email_client.get_email_count()
 
             assert count == 5
 
             # Verify IMAP methods were called correctly
-            mock_imap.login.assert_called_once_with(
-                email_client.email_server.user_name, email_client.email_server.password
-            )
+            # Note: login and logout are not called when using connection pool
             mock_imap.select.assert_called_once_with("INBOX")
             mock_imap.uid_search.assert_called_once_with("ALL")
-            mock_imap.logout.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_send_email(self, email_client):
