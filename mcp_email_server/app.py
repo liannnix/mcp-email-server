@@ -6,7 +6,6 @@ from pydantic import Field
 
 from mcp_email_server.config import (
     EmailSettings,
-    ProviderSettings,
     get_settings,
 )
 from mcp_email_server.emails.dispatcher import dispatch_handler

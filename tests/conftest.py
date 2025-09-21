@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from mcp_email_server.config import EmailServer, EmailSettings, ProviderSettings
+from mcp_email_server.config import EmailServer, EmailSettings
 
 _HERE = Path(__file__).resolve().parent
 
@@ -74,14 +74,7 @@ def email_settings():
     )
 
 
-@pytest.fixture
-def provider_settings():
-    """Fixture for test ProviderSettings."""
-    return ProviderSettings(
-        account_name="test_provider",
-        provider_name="test_provider",
-        api_key="test_api_key",
-    )
+
 
 
 @pytest.fixture

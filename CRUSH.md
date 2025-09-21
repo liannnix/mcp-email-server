@@ -1,5 +1,49 @@
 # MCP Email Server - Development Guide
 
+## Project Structure Overview
+
+```
+mcp-email-server/
+├── mcp_email_server/      # Основной код сервера
+│   ├── app.py            # Основное приложение (MCP ресурсы и инструменты)
+│   ├── cli.py            # CLI интерфейс (Typer команды)
+│   ├── config.py         # Конфигурация (Pydantic модели)
+│   ├── log.py            # Логирование
+│   ├── ui.py             # UI компоненты
+│   ├── emails/           # Модули работы с email
+│   │   ├── __init__.py   # Абстрактный класс EmailHandler
+│   │   ├── classic.py    # Классический обработчик
+│   │   ├── dispatcher.py # Диспетчер
+│   │   ├── models.py     # Модели данных
+│   │   ├── parallel.py   # Параллельная обработка
+│   │   ├── pool/         # Пул соединений
+│   │   └── provider/     # Провайдеры
+│   ├── utils/            # Утилиты
+│   ├── tools/            # MCP инструменты
+│   └── config_perf/      # Конфигурация производительности
+├── tests/                # Тесты
+├── docs/                 # Документация
+├── .github/              # GitHub Actions
+└── Конфигурационные файлы
+```
+
+## Key Components
+
+### Core Modules:
+- **app.py** - MCP ресурсы и инструменты для работы с email
+- **cli.py** - CLI интерфейс с командами accounts, folders, metadata, emails, search
+- **config.py** - Pydantic модели для конфигурации (EmailSettings, ProviderSettings, Settings)
+
+### Email Processing:
+- **EmailHandler** (абстрактный класс) - 12 async методов для работы с email
+- **EmailClient** - Классическая реализация IMAP клиента
+- **IMAPConnectionPool** - Пул соединений для оптимизации
+- **ParallelFolderProcessor** - Параллельная обработка папок
+
+### Utilities:
+- **html_converter.py** - Конвертация HTML в Markdown и извлечение текста
+- **PerformanceConfig** - Конфигурация производительности
+
 ## Build/Test/Lint Commands
 
 **Important: All commands should be run using uv**
@@ -63,3 +107,29 @@
 - Store config in TOML format
 - Use environment variables with sensible defaults
 - Follow Pydantic settings patterns
+
+## Function and Class Summary
+
+### Total: 34 functions and 12 classes with methods
+
+**Key Functions:**
+- MCP tools: page_email, send_email, list_email_folders, move_emails_to_folder
+- CLI commands: accounts, folders, metadata, emails, search, test
+- Utilities: html_to_markdown, extract_plain_text_part, get_settings
+
+**Key Classes:**
+- EmailHandler (abstract) - Основной интерфейс обработки email
+- EmailClient - Классическая IMAP реализация
+- ClassicEmailHandler - Конкретная реализация обработчика
+- IMAPConnectionPool - Пул IMAP соединений
+- ParallelFolderProcessor - Параллельная обработка
+- Pydantic models: EmailSettings, ProviderSettings, Settings
+
+## Architecture Features
+
+- **Asynchronous** - Все I/O операции используют async/await
+- **Connection Pooling** - Оптимизация IMAP подключений
+- **Parallel Processing** - Обработка multiple folders concurrently
+- **MCP Protocol** - Интеграция с Model Context Protocol
+- **Pydantic Validation** - Строгая валидация конфигурации
+- **Type Safety** - Полная типизация всех компонентов

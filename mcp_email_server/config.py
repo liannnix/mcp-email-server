@@ -207,17 +207,12 @@ class EmailSettings(AccountAttributes):
         )
 
 
-class ProviderSettings(AccountAttributes):
-    provider_name: str
-    api_key: str
 
-    def masked(self) -> ProviderSettings:
-        return self.model_copy(update={"api_key": "********"})
 
 
 class Settings(BaseSettings):
     emails: list[EmailSettings] = []
-    providers: list[ProviderSettings] = []
+
     db_location: str = CONFIG_PATH.with_name("db.sqlite3").as_posix()
 
     model_config = SettingsConfigDict(toml_file=CONFIG_PATH, validate_assignment=True, revalidate_instances="always")
@@ -249,32 +244,25 @@ class Settings(BaseSettings):
         """Use re-assigned for validation to work."""
         self.emails = [email, *self.emails]
 
-    def add_provider(self, provider: ProviderSettings) -> None:
-        """Use re-assigned for validation to work."""
-        self.providers = [provider, *self.providers]
+
 
     def delete_email(self, account_name: str) -> None:
         """Use re-assigned for validation to work."""
         self.emails = [email for email in self.emails if email.account_name != account_name]
 
-    def delete_provider(self, account_name: str) -> None:
-        """Use re-assigned for validation to work."""
-        self.providers = [provider for provider in self.providers if provider.account_name != account_name]
 
-    def get_account(self, account_name: str, masked: bool = False) -> EmailSettings | ProviderSettings | None:
+
+    def get_account(self, account_name: str, masked: bool = False) -> EmailSettings | None:
         for email in self.emails:
             if email.account_name == account_name:
                 return email if not masked else email.masked()
-        for provider in self.providers:
-            if provider.account_name == account_name:
-                return provider if not masked else provider.masked()
+
         return None
 
-    def get_accounts(self, masked: bool = False) -> list[EmailSettings | ProviderSettings]:
-        accounts = self.emails + self.providers
+    def get_accounts(self, masked: bool = False) -> list[EmailSettings]:
         if masked:
-            return [account.masked() for account in accounts]
-        return accounts
+            return [email.masked() for email in self.emails]
+        return self.emails
 
     @model_validator(mode="after")
     def check_unique_account_names(self, info: ValidationInfo) -> Settings:
@@ -283,10 +271,7 @@ class Settings(BaseSettings):
             if email.account_name in account_names:
                 raise ValueError(f"Duplicate account name {email.account_name}")
             account_names.add(email.account_name)
-        for provider in self.providers:
-            if provider.account_name in account_names:
-                raise ValueError(f"Duplicate account name {provider.account_name}")
-            account_names.add(provider.account_name)
+
 
         return self
 

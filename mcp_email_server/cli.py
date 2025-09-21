@@ -387,14 +387,5 @@ def ui():
     ui_main()
 
 
-@app.command()
-def reset():
-    """Reset configuration."""
-    from mcp_email_server.config import delete_settings
-
-    delete_settings()
-    console.print("✅ [green]Configuration reset[/green]")
-
-
 if __name__ == "__main__":
     app()
