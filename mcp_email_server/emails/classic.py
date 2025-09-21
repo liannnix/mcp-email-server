@@ -257,7 +257,7 @@ class EmailClient:
                             if hasattr(line, "__len__"):
                                 logger.debug(f"Line {i}: {type(line).__name__}, length: {len(line)}")
                                 if isinstance(line, bytes) and len(line) < 100:
-                                    logger.debug(f"Line {i} content: {line}")
+                                    logger.debug(f"Line {i} content: {line!r}")
                             else:
                                 logger.debug(f"Line {i}: {type(line).__name__}, no length")
 
@@ -341,7 +341,7 @@ class EmailClient:
         if imap is not None:
             return await _fetch_and_parse(imap)
         else:
-            async with self.imap_connection(select_folder=folder) as imap:
+            async with self.imap_connection(select_folder=folder or ALL_FOLDERS) as imap:
                 return await _fetch_and_parse(imap)
 
     def _parse_email_data(

@@ -134,7 +134,6 @@ async def page_email(
             total=len(emails),
             page=1,
             page_size=len(emails),
-            has_more=False,
             before=None,
             since=None,
             subject=None,
