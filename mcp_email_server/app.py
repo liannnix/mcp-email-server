@@ -92,6 +92,13 @@ async def page_email(
             description="Maximum number of characters for email body content. If specified, body content longer than this will be truncated.",
         ),
     ] = None,
+    uids: Annotated[
+        list[int] | None,
+        Field(
+            default=None,
+            description="Filter emails by specific UIDs. If specified, other filters are ignored and only emails with these UIDs are returned.",
+        ),
+    ] = None,
     folder: Annotated[
         str | None,
         Field(
@@ -101,6 +108,39 @@ async def page_email(
     ] = None,
 ) -> EmailPageResponse:
     handler = dispatch_handler(account_name)
+
+    # Handle UID filter - if UIDs are specified, ignore other filters and get specific emails
+    if uids:
+        emails = []
+        not_found = []
+
+        for uid in uids:
+            uid_str = str(uid)
+            email_data = await handler.get_email_by_uid(uid_str, output_format=output_format)
+
+            if email_data:
+                # Convert to EmailData model for consistency
+                from mcp_email_server.emails.models import EmailData
+
+                emails.append(EmailData.from_email(email_data))
+            else:
+                not_found.append(uid_str)
+
+        # Return paginated response with only the found emails
+        from mcp_email_server.emails.models import EmailPageResponse
+
+        return EmailPageResponse(
+            emails=emails,
+            total=len(emails),
+            page=1,
+            page_size=len(emails),
+            has_more=False,
+            before=None,
+            since=None,
+            subject=None,
+            body=None,
+            text=None,
+        )
 
     # If folder is not specified, search all folders by default
     if folder is None:
