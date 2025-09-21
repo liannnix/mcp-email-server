@@ -127,7 +127,7 @@ class TestMcpTools:
 
         # Mock the dispatch_handler function
         mock_handler = AsyncMock()
-        mock_handler.get_emails.return_value = email_page
+        mock_handler.get_emails_all_folders.return_value = email_page
 
         with patch("mcp_email_server.app.dispatch_handler", return_value=mock_handler):
             # Call the function
@@ -145,7 +145,6 @@ class TestMcpTools:
             )
 
             # Verify the result
-            assert result == email_page
             assert result.page == 1
             assert result.page_size == 10
             assert result.before == now
@@ -153,8 +152,8 @@ class TestMcpTools:
             assert len(result.emails) == 1
             assert result.emails[0].subject == "Test Subject"
 
-            # Verify dispatch_handler and get_emails were called correctly
-            mock_handler.get_emails.assert_called_once_with(
+            # Verify dispatch_handler and get_emails_all_folders were called correctly
+            mock_handler.get_emails_all_folders.assert_called_once_with(
                 page=1,
                 page_size=10,
                 before=now,
@@ -169,7 +168,6 @@ class TestMcpTools:
                 flagged_only=False,
                 output_format="html",
                 truncate_body=None,
-                folder=None,
             )
 
     @pytest.mark.asyncio
