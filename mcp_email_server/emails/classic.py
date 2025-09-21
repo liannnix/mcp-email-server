@@ -218,9 +218,15 @@ class EmailClient:
     ) -> tuple[bytes | None, list[str]]:
         """Unified email fetching with multiple format fallbacks"""
 
-        # Use regular fetch instead of UID fetch due to server limitations
-        # Some servers don't support UID with certain fetch formats
-        fetch_cmd = imap.fetch
+        # Use UID fetch for UID-based requests, regular fetch for sequence numbers
+        if by_uid:
+            # For UID requests, we need to use imap.uid with 'FETCH' as first argument
+            def uid_fetch_cmd(uid, fetch_format):
+                return imap.uid("FETCH", uid, fetch_format)
+
+            fetch_cmd = uid_fetch_cmd
+        else:
+            fetch_cmd = imap.fetch
 
         # Determine fetch formats based on needs
         if include_flags:
@@ -238,16 +244,19 @@ class EmailClient:
                 if response and response.result == "OK" and response.lines:
                     raw_email, flags_data = self._extract_email_and_flags(response.lines)
 
-                    if raw_email and len(raw_email) > 100:  # Validate content
+                    if raw_email and len(raw_email) > 10:  # Validate content
                         logger.debug(f"Successfully fetched email with format: {fetch_format}")
                         return raw_email, flags_data
                     else:
                         logger.debug(f"Format {fetch_format} returned OK but no content extracted")
                         logger.debug(f"Response lines: {len(response.lines)}")
                         for i, line in enumerate(response.lines):
-                            logger.debug(
-                                f"Line {i}: {type(line).__name__}, length: {len(line) if hasattr(line, '__len__') else 'N/A'}"
-                            )
+                            if hasattr(line, "__len__"):
+                                logger.debug(f"Line {i}: {type(line).__name__}, length: {len(line)}")
+                                if isinstance(line, bytes) and len(line) < 100:
+                                    logger.debug(f"Line {i} content: {line}")
+                            else:
+                                logger.debug(f"Line {i}: {type(line).__name__}, no length")
 
             except Exception as e:
                 logger.debug(f"Fetch format {fetch_format} failed: {e}")
@@ -272,30 +281,29 @@ class EmailClient:
                     logger.debug(f"Parsed flags from '{flags_str}' -> {flags_data}")
                 break
 
-        # Find email content - try index 1 first (typical location for email content)
-        if (
-            len(response_lines) > 1
-            and isinstance(response_lines[1], bytes | bytearray)
-            and len(response_lines[1]) > 100
-        ):
-            # Check if this is actually email content (not a protocol response)
-            if isinstance(response_lines[1], bytes) and b"FETCH" in response_lines[1]:
-                # This is a protocol response, not email content
-                pass
-            else:
-                # This is likely the email content
-                raw_email = bytes(response_lines[1]) if isinstance(response_lines[1], bytearray) else response_lines[1]
+        # Find email content - search through all items for the largest byte array
+        logger.debug("Searching through all response lines for email content")
+        candidate_email = None
+        candidate_size = 0
 
-        # If not found at index 1, search through all items
-        if raw_email is None:
-            for item in response_lines:
-                if isinstance(item, bytes | bytearray) and len(item) > 100:
-                    # Skip IMAP protocol responses
-                    if isinstance(item, bytes) and b"FETCH" in item:
-                        continue
-                    # This is likely the email content
-                    raw_email = bytes(item) if isinstance(item, bytearray) else item
-                    break
+        for i, item in enumerate(response_lines):
+            if isinstance(item, bytes | bytearray) and len(item) > 100:  # Reasonable minimum for email
+                # Skip IMAP protocol responses
+                if isinstance(item, bytes) and b"FETCH" in item:
+                    logger.debug(f"Skipping protocol response at index {i}, length: {len(item)}")
+                    continue
+
+                # Track the largest candidate
+                if len(item) > candidate_size:
+                    candidate_email = item
+                    candidate_size = len(item)
+                    logger.debug(f"Found email candidate at index {i}, length: {len(item)}")
+
+        if candidate_email:
+            raw_email = bytes(candidate_email) if isinstance(candidate_email, bytearray) else candidate_email
+            logger.debug(f"Selected email content, length: {len(raw_email)}")
+        else:
+            logger.debug("No email content candidate found")
 
         return raw_email, flags_data
 
@@ -802,17 +810,17 @@ class EmailClient:
     ) -> list[str]:
         """Build content-based search criteria."""
         criteria = []
-        # Always quote search strings for IMAP consistency
+        # Don't add quotes - they should be provided by the user if needed
         if subject:
-            criteria.extend(["SUBJECT", f'"{subject}"'])
+            criteria.extend(["SUBJECT", subject])
         if body:
-            criteria.extend(["BODY", f'"{body}"'])
+            criteria.extend(["BODY", body])
         if text:
-            criteria.extend(["TEXT", f'"{text}"'])
+            criteria.extend(["TEXT", text])
         if from_address:
-            criteria.extend(["FROM", f'"{from_address}"'])
+            criteria.extend(["FROM", from_address])
         if to_address:
-            criteria.extend(["TO", f'"{to_address}"'])
+            criteria.extend(["TO", to_address])
         return criteria
 
     @staticmethod
