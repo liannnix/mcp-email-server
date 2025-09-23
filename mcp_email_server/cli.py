@@ -101,7 +101,9 @@ def accounts():
 def folders(
     account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
     pattern: str = typer.Option("*", "--pattern", "-p", help="IMAP folder pattern"),
-    include_stats: bool = typer.Option(True, "--stats/--no-stats", help="Include folder statistics (messages count, etc.)"),
+    include_stats: bool = typer.Option(
+        True, "--stats/--no-stats", help="Include folder statistics (messages count, etc.)"
+    ),
 ):
     """List email folders for an account."""
     account_name = get_account_name(account_name)
@@ -390,7 +392,9 @@ def page(
             )
         )
 
-    console.print(f"📧 [bold]Emails from {account_name}[/bold] (Page {page}, Size: {page_size}, Total: {response.total})")
+    console.print(
+        f"📧 [bold]Emails from {account_name}[/bold] (Page {page}, Size: {page_size}, Total: {response.total})"
+    )
     if folder:
         console.print(f"📁 Folder: {folder}")
     if uid:

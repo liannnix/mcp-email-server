@@ -67,10 +67,12 @@ mcp-email-server/
 **Solution**: Parallel processing with limited concurrency (10 connections max).
 
 **Performance Results**:
+
 - **Without statistics**: ~1 second (was ~27 seconds) - **27x faster**
 - **With statistics**: ~9 seconds (was ~27 seconds) - **3x faster**
 
 **Usage**:
+
 - `mcp-email-server folders -a account_name --no-stats` - Fast folder list without message counts
 - `mcp-email-server folders -a account_name --stats` - Full folder list with statistics (default)
 
@@ -79,23 +81,27 @@ mcp-email-server/
 **Problem**: Functions working across all folders (count, streaming) were using sequential processing.
 
 **Solution**: Parallel processing applied to:
+
 - `get_email_count()` for all folders
 - `_stream_emails_from_all_folders()`
 - `get_emails_all_folders()` (already optimized)
 - `get_emails_metadata_all_folders()` (already optimized)
 
 **Performance Results**:
+
 - **Email count across all folders**: ~7 seconds (was ~35 seconds) - **5x faster**
 - **Streaming from all folders**: Significant improvement for large datasets
 
 ### Parallel Processing Architecture
 
 **Components**:
+
 - `ParallelFolderProcessor` - Generic parallel processor with concurrency limits
 - `IMAPConnectionPool` - Connection pooling for IMAP operations
 - `PerformanceConfig` - Configurable performance parameters
 
 **Concurrency Limits**:
+
 - Default: 10 concurrent folder operations
 - Configurable via `PerformanceConfig.max_concurrent_folders`
 - Prevents server overload while maximizing performance
