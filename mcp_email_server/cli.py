@@ -101,6 +101,7 @@ def accounts():
 def folders(
     account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
     pattern: str = typer.Option("*", "--pattern", "-p", help="IMAP folder pattern"),
+    include_stats: bool = typer.Option(True, "--stats/--no-stats", help="Include folder statistics (messages count, etc.)"),
 ):
     """List email folders for an account."""
     account_name = get_account_name(account_name)
@@ -113,7 +114,7 @@ def folders(
         progress.add_task(description=f"Listing folders for {account_name}...", total=None)
 
         handler = dispatch_handler(account_name)
-        folders = asyncio.run(handler.list_folders(pattern))
+        folders = asyncio.run(handler.list_folders(pattern, include_stats=include_stats))
 
     if not folders:
         console.print("[yellow]No folders found[/yellow]")
@@ -121,29 +122,42 @@ def folders(
 
     table = Table(title=f"📁 Folders for {account_name}")
     table.add_column("Folder Name", style="cyan")
-    table.add_column("Total", style="blue", justify="right", no_wrap=True)
-    table.add_column("Unread", style="red", justify="right", no_wrap=True)
-    table.add_column("Recent", style="green", justify="right", no_wrap=True)
+
+    if include_stats:
+        table.add_column("Total", style="blue", justify="right", no_wrap=True)
+        table.add_column("Unread", style="red", justify="right", no_wrap=True)
+        table.add_column("Recent", style="green", justify="right", no_wrap=True)
+
     table.add_column("Delimiter", style="yellow", no_wrap=True)
     table.add_column("Flags", style="magenta")
 
     for folder in folders:
         flags = ", ".join(folder.get("flags", []))
-        total = folder.get("total_messages", 0)
-        unread = folder.get("unseen_messages", 0)
-        recent = folder.get("recent_messages", 0)
 
-        table.add_row(
-            folder["name"],
-            str(total),
-            str(unread),
-            str(recent),
-            folder.get("delimiter", "/"),
-            flags if flags else "None",
-        )
+        if include_stats:
+            total = folder.get("total_messages", 0)
+            unread = folder.get("unseen_messages", 0)
+            recent = folder.get("recent_messages", 0)
+
+            table.add_row(
+                folder["name"],
+                str(total),
+                str(unread),
+                str(recent),
+                folder.get("delimiter", "/"),
+                flags if flags else "None",
+            )
+        else:
+            table.add_row(
+                folder["name"],
+                folder.get("delimiter", "/"),
+                flags if flags else "None",
+            )
 
     console.print(table)
     console.print(f"[dim]Total: {len(folders)} folders[/dim]")
+    if not include_stats:
+        console.print("[yellow]Note: Statistics disabled. Use --stats to include message counts.[/yellow]")
 
 
 @app.command()
@@ -338,7 +352,7 @@ def page(
 ):
     """Paginate emails with various filters."""
     account_name = get_account_name(account_name)
-    
+
     # Validate that folder is specified when using UID filter
     if uid and not folder:
         console.print("[red]❌ Error: Folder must be specified when filtering by UID[/red]")
@@ -354,10 +368,10 @@ def page(
 
         # Import the MCP page_email function
         from mcp_email_server.app import page_email
-        
+
         # Convert string UIDs to integers for MCP function
         uids_int = [int(uid_str) for uid_str in uid] if uid else None
-        
+
         response = asyncio.run(
             page_email(
                 account_name=account_name,
@@ -416,12 +430,12 @@ def page(
         console.print(f"   UID: [cyan]{email.uid}[/cyan]")
         if flags:
             console.print(f"   {' | '.join(flags)}")
-        
+
         # Show truncated body preview
         if email.body:
             preview = email.body[:200] + "..." if len(email.body) > 200 else email.body
             console.print(f"   Preview: {preview}")
-        
+
         console.print()
 
 

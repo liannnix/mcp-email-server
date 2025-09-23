@@ -58,6 +58,22 @@ mcp-email-server/
 - `uv run ruff check . --fix` - Auto-fix linting issues
 - `uv run ruff format .` - Format code
 
+## Performance Optimization
+
+### Folder Listing Optimization
+
+**Problem**: The `folders` command was taking 27+ seconds due to sequential IMAP STATUS requests.
+
+**Solution**: Parallel processing with limited concurrency (10 connections max).
+
+**Performance Results**:
+- **Without statistics**: ~1 second (was ~27 seconds) - **27x faster**
+- **With statistics**: ~9 seconds (was ~27 seconds) - **3x faster**
+
+**Usage**:
+- `mcp-email-server folders -a account_name --no-stats` - Fast folder list without message counts
+- `mcp-email-server folders -a account_name --stats` - Full folder list with statistics (default)
+
 ## Code Style Guidelines
 
 ### Naming Conventions

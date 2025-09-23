@@ -1105,50 +1105,76 @@ class EmailClient:
 
             # Get folder statistics only if requested
             if include_stats:
-                for folder in folder_info:
-                    if folder["can_select"]:
-                        # Skip folders with invalid names that can't be selected
-                        folder_name = folder.get("name")
-                        if (
-                            not folder_name
-                            or not isinstance(folder_name, str)
-                            or any(c in folder_name for c in ["(", ")", "[", "]", "{", "}", '"', "'"])
-                        ):
-                            folder["total_messages"] = 0
-                            folder["unseen_messages"] = 0
-                            folder["recent_messages"] = 0
-                            continue
+                # Process folders in parallel for better performance
+                import asyncio
 
-                        try:
-                            async with self.imap_connection(select_folder=folder_name) as folder_imap:
-                                # Get total messages
-                                status_result = await folder_imap.status(folder["name"], "(MESSAGES UNSEEN RECENT)")
-                                if status_result and status_result.result == "OK" and status_result.lines:
-                                    status_line = status_result.lines[0]
-                                    if isinstance(status_line, bytes):
-                                        status_line = status_line.decode("utf-8")
-
-                                    # Parse status response
-                                    messages_match = re.search(r"MESSAGES\s+(\d+)", status_line)
-                                    unseen_match = re.search(r"UNSEEN\s+(\d+)", status_line)
-                                    recent_match = re.search(r"RECENT\s+(\d+)", status_line)
-
-                                    folder["total_messages"] = int(messages_match.group(1)) if messages_match else 0
-                                    folder["unseen_messages"] = int(unseen_match.group(1)) if unseen_match else 0
-                                    folder["recent_messages"] = int(recent_match.group(1)) if recent_match else 0
-                                else:
-                                    folder["total_messages"] = 0
-                                    folder["unseen_messages"] = 0
-                                    folder["recent_messages"] = 0
-                        except Exception as e:
-                            logger.debug(f"Failed to get status for folder {folder['name']}: {e}")
-                            folder["total_messages"] = 0
-                            folder["unseen_messages"] = 0
-                            folder["recent_messages"] = 0
-                    else:
+                async def get_folder_status(folder: dict[str, Any]) -> dict[str, Any]:
+                    """Get status for a single folder."""
+                    if not folder["can_select"]:
                         folder["total_messages"] = 0
                         folder["unseen_messages"] = 0
                         folder["recent_messages"] = 0
+                        return folder
+
+                    # Skip folders with invalid names that can't be selected
+                    folder_name = folder.get("name")
+                    if (
+                        not folder_name
+                        or not isinstance(folder_name, str)
+                        or any(c in folder_name for c in ["(", ")", "[", "]", "{", "}", '"', "'"])
+                    ):
+                        folder["total_messages"] = 0
+                        folder["unseen_messages"] = 0
+                        folder["recent_messages"] = 0
+                        return folder
+
+                    try:
+                        async with self.imap_connection(select_folder=folder_name) as folder_imap:
+                            # Get total messages
+                            status_result = await folder_imap.status(folder["name"], "(MESSAGES UNSEEN RECENT)")
+                            if status_result and status_result.result == "OK" and status_result.lines:
+                                status_line = status_result.lines[0]
+                                if isinstance(status_line, bytes):
+                                    status_line = status_line.decode("utf-8")
+
+                                # Parse status response
+                                messages_match = re.search(r"MESSAGES\s+(\d+)", status_line)
+                                unseen_match = re.search(r"UNSEEN\s+(\d+)", status_line)
+                                recent_match = re.search(r"RECENT\s+(\d+)", status_line)
+
+                                folder["total_messages"] = int(messages_match.group(1)) if messages_match else 0
+                                folder["unseen_messages"] = int(unseen_match.group(1)) if unseen_match else 0
+                                folder["recent_messages"] = int(recent_match.group(1)) if recent_match else 0
+                            else:
+                                folder["total_messages"] = 0
+                                folder["unseen_messages"] = 0
+                                folder["recent_messages"] = 0
+                    except Exception as e:
+                        logger.debug(f"Failed to get status for folder {folder['name']}: {e}")
+                        folder["total_messages"] = 0
+                        folder["unseen_messages"] = 0
+                        folder["recent_messages"] = 0
+
+                    return folder
+
+                # Process folders in parallel with limited concurrency to avoid overwhelming the server
+                semaphore = asyncio.Semaphore(10)  # Limit to 10 concurrent connections
+
+                async def bounded_get_folder_status(folder: dict[str, Any]) -> dict[str, Any]:
+                    async with semaphore:
+                        return await get_folder_status(folder)
+
+                # Run all folder status requests in parallel
+                tasks = [bounded_get_folder_status(folder) for folder in folder_info]
+                folder_info = await asyncio.gather(*tasks, return_exceptions=True)
+
+                # Handle exceptions
+                for i, result in enumerate(folder_info):
+                    if isinstance(result, Exception):
+                        logger.warning(f"Failed to get status for folder: {result}")
+                        folder_info[i]["total_messages"] = 0
+                        folder_info[i]["unseen_messages"] = 0
+                        folder_info[i]["recent_messages"] = 0
             else:
                 # Add empty stats if not requested
                 for folder in folder_info:
