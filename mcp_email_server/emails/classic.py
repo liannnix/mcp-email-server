@@ -926,11 +926,14 @@ class EmailClient:
         # If searching across all folders, use parallel processing
         if effective_folder == ALL_FOLDERS:
             # Get list of all folders
-            folders = await self.list_folders("*")
+            folders = await self.list_folders("*", include_stats=False)  # No need for stats here
             selectable_folders = [folder_info["name"] for folder_info in folders if folder_info.get("can_select", True)]
 
-            total_count = 0
-            for folder_name in selectable_folders:
+            # Use parallel processing for better performance
+            import asyncio
+
+            async def count_folder_emails(folder_name: str) -> int:
+                """Count emails in a single folder."""
                 try:
                     async with self.imap_connection(select_folder=folder_name) as imap:
                         search_criteria = self._build_search_criteria(
@@ -940,10 +943,10 @@ class EmailClient:
 
                         if response and hasattr(response, "result") and response.result != "OK":
                             logger.warning(f"IMAP count search failed in folder {folder_name}: {response.result}")
-                            continue
+                            return 0
 
                         if not messages or not messages[0]:
-                            continue
+                            return 0
 
                         # Validate we have UIDs, not an error message
                         try:
@@ -956,13 +959,32 @@ class EmailClient:
                                     else str(potential_ids[0])
                                 )
                                 int(first_id)
-                            total_count += len(potential_ids)
+                            return len(potential_ids)
                         except (ValueError, AttributeError):
                             logger.warning(f"Invalid count response in folder {folder_name}: {messages[0]}")
-                            continue
+                            return 0
                 except Exception as e:
                     logger.warning(f"Failed to count emails in folder {folder_name}: {e}")
-                    continue
+                    return 0
+
+            # Process folders in parallel with limited concurrency
+            semaphore = asyncio.Semaphore(10)  # Limit to 10 concurrent connections
+
+            async def bounded_count_folder(folder_name: str) -> int:
+                async with semaphore:
+                    return await count_folder_emails(folder_name)
+
+            # Run all folder count requests in parallel
+            tasks = [bounded_count_folder(folder_name) for folder_name in selectable_folders]
+            folder_counts = await asyncio.gather(*tasks, return_exceptions=True)
+
+            # Sum up all counts, handling exceptions
+            total_count = 0
+            for count in folder_counts:
+                if isinstance(count, int):
+                    total_count += count
+                elif isinstance(count, Exception):
+                    logger.warning(f"Folder count failed: {count}")
 
             return total_count
         else:
@@ -1012,11 +1034,16 @@ class EmailClient:
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Stream emails from all folders."""
         # Get list of all folders
-        folders = await self.list_folders("*")
+        folders = await self.list_folders("*", include_stats=False)  # No need for stats here
         selectable_folders = [folder_info["name"] for folder_info in folders if folder_info.get("can_select", True)]
 
-        for folder_name in selectable_folders:
+        # Process folders in parallel for better performance
+        import asyncio
+
+        async def stream_folder_emails(folder_name: str) -> list[dict[str, Any]]:
+            """Stream emails from a single folder."""
             try:
+                emails = []
                 async for email_data in self.get_emails_metadata_stream(
                     before=before,
                     since=since,
@@ -1027,10 +1054,30 @@ class EmailClient:
                     flagged_only=flagged_only,
                     folder=folder_name,
                 ):
-                    yield email_data
+                    emails.append(email_data)
+                return emails
             except Exception as e:
                 logger.warning(f"Failed to stream emails from folder {folder_name}: {e}")
-                continue
+                return []
+
+        # Process folders in parallel with limited concurrency
+        semaphore = asyncio.Semaphore(10)  # Limit to 10 concurrent connections
+
+        async def bounded_stream_folder(folder_name: str) -> list[dict[str, Any]]:
+            async with semaphore:
+                return await stream_folder_emails(folder_name)
+
+        # Run all folder stream requests in parallel
+        tasks = [bounded_stream_folder(folder_name) for folder_name in selectable_folders]
+        all_folder_emails = await asyncio.gather(*tasks, return_exceptions=True)
+
+        # Yield emails from all folders
+        for folder_emails in all_folder_emails:
+            if isinstance(folder_emails, list):
+                for email_data in folder_emails:
+                    yield email_data
+            elif isinstance(folder_emails, Exception):
+                logger.warning(f"Folder streaming failed: {folder_emails}")
 
     async def list_folders(self, pattern: str = "*", include_stats: bool = True) -> list[dict[str, Any]]:
         """List all IMAP folders with details.
