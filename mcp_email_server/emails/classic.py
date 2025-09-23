@@ -1581,8 +1581,10 @@ class ClassicEmailHandler(EmailHandler):
     async def list_folders(self, pattern: str = "*", include_stats: bool = True) -> list[dict[str, Any]]:
         return await self.incoming_client.list_folders(pattern, include_stats)
 
-    async def move_to_folder(self, uid: str, target_folder: str, create_if_missing: bool = True) -> bool:
-        return await self.incoming_client.move_to_folder(uid, target_folder, create_if_missing)
+    async def move_to_folder(self, uid: str, source_folder: str, target_folder: str, create_if_missing: bool = True) -> bool:
+        if not source_folder:
+            raise ValueError("Source folder must be specified when moving email by UID")
+        return await self.incoming_client.move_to_folder(uid, source_folder, target_folder, create_if_missing)
 
     async def get_email_by_uid(
         self, uid: str, folder: str, output_format: str = "html"
