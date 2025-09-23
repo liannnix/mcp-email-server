@@ -158,7 +158,7 @@ def determine_output_format(
     elif requested_format == "markdown":
         # Handle empty email
         if not email_content or email_content.strip() == "":
-            return "", "text"
+            return "", "markdown"
 
         # Check content type and process accordingly
         if content_type.startswith("text/html"):
@@ -167,27 +167,42 @@ def determine_output_format(
             return converted, "markdown"
 
         elif content_type.startswith("text/plain"):
-            # Plain text → keep as text format
-            return email_content, "text"
+            # Plain text → keep as markdown format
+            return email_content, "markdown"
 
         elif "multipart" in content_type and email_msg:
-            # Multipart → prefer plain text part
+            # Multipart → extract both parts and choose the most informative one
             plain_text_part = extract_plain_text_part(email_msg)
-            if plain_text_part and plain_text_part.strip():
-                return plain_text_part, "text"
+            html_part = extract_html_part(email_msg)
+
+            if html_part and plain_text_part:
+                # Both parts available - convert both to markdown and choose better one
+                html_markdown = html_to_markdown(html_part)
+                text_markdown = plain_text_part  # Plain text is already markdown-friendly
+
+                # Choose the version with more meaningful content (non-empty lines, more text)
+                html_lines = [line.strip() for line in html_markdown.split("\n") if line.strip()]
+                text_lines = [line.strip() for line in text_markdown.split("\n") if line.strip()]
+
+                return (
+                    (html_markdown, "markdown")
+                    if len(html_lines) > len(text_lines) * 0.8
+                    else (text_markdown, "markdown")
+                )  # HTML has at least 80% of text's content
+            elif html_part:
+                # Only HTML available - convert to markdown
+                converted = html_to_markdown(html_part)
+                return converted, "markdown"
+            elif plain_text_part:
+                # Only plain text available
+                return plain_text_part, "markdown"
             else:
-                # No plain text part - convert HTML part to markdown
-                html_part = extract_html_part(email_msg)
-                if html_part and html_part.strip():
-                    converted = html_to_markdown(html_part)
-                    return converted, "markdown"
-                else:
-                    # No usable parts
-                    return "", "text"
+                # No usable parts
+                return "", "markdown"
 
         else:
-            # Unknown format → return as-is with text format
-            return email_content, "text"
+            # Unknown format → return as-is with markdown format
+            return email_content, "markdown"
 
     else:
         # Invalid requested format - default to HTML

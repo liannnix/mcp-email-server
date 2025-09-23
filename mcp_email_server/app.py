@@ -80,10 +80,10 @@ async def page_email(
     output_format: Annotated[
         Literal["html", "markdown"],
         Field(
-            default="html",
-            description="Output format: 'html' returns original content, 'markdown' converts HTML to markdown or returns plain text as-is.",
+            default="markdown",
+            description="Output format: 'html' returns original content, 'markdown' converts HTML to markdown or returns plain text as-is. Note: function always returns markdown format.",
         ),
-    ] = "html",
+    ] = "markdown",
     truncate_body: Annotated[
         int | None,
         Field(
@@ -118,7 +118,7 @@ async def page_email(
 
         for uid in uids:
             uid_str = str(uid)
-            email_data = await handler.get_email_by_uid(uid_str, folder, output_format)
+            email_data = await handler.get_email_by_uid(uid_str, folder, "markdown")
 
             if email_data:
                 # Convert to EmailData model for consistency
@@ -161,7 +161,7 @@ async def page_email(
             order=order,
             unread_only=unread_only,
             flagged_only=flagged_only,
-            output_format=output_format,
+            output_format="markdown",
             truncate_body=truncate_body,
         )
 
@@ -183,7 +183,7 @@ async def page_email(
             order=order,
             unread_only=unread_only,
             flagged_only=flagged_only,
-            output_format=output_format,
+            output_format="markdown",
             truncate_body=truncate_body,
         )
 
@@ -201,7 +201,7 @@ async def page_email(
         order=order,
         unread_only=unread_only,
         flagged_only=flagged_only,
-        output_format=output_format,
+        output_format="markdown",
         truncate_body=truncate_body,
         folder=folder,
     )
@@ -269,9 +269,6 @@ async def move_emails_to_folder(
         "failed": len(uids) - successful,
         "target_folder": target_folder,
     }
-
-
-
 
 
 @mcp.tool(description="Add flags to one or more emails.")

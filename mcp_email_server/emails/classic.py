@@ -383,17 +383,24 @@ class EmailClient:
 
         # Extract content
         if email_message.is_multipart():
-            content, content_type, attachments = self._extract_multipart_content(email_message)
+            content, content_type, attachments, text_part = self._extract_multipart_content(email_message)
         else:
             content, content_type = self._extract_single_part_content(email_message)
             attachments = []
+            text_part = ""
 
         # Truncate body if needed
         if truncate_body and len(content) > truncate_body:
             content = content[:truncate_body] + "..."
+            if text_part and len(text_part) > truncate_body:
+                text_part = text_part[:truncate_body] + "..."
 
         # Determine final body format
         body_format = "text/plain"
+
+        # Import utilities for markdown conversion
+        from mcp_email_server.utils.html_converter import html_to_markdown
+
         if output_format == "html":
             # Prefer HTML if available, otherwise keep text
             if content_type == "text/html":
@@ -403,8 +410,30 @@ class EmailClient:
                 # or we could convert it to HTML if needed, but for now let's keep it simple
                 body_format = "text/plain"
         elif output_format == "markdown":
-            # Leave as is for markdown
-            body_format = content_type
+            # Always convert to markdown and choose the most informative version
+            if content_type == "text/html" and text_part:
+                # Both HTML and plain text available - convert both to markdown and choose better one
+                html_markdown = html_to_markdown(content)
+                text_markdown = text_part  # Plain text is already markdown-friendly
+
+                # Choose the version with more meaningful content (non-empty lines, more text)
+                html_lines = [line.strip() for line in html_markdown.split("\n") if line.strip()]
+                text_lines = [line.strip() for line in text_markdown.split("\n") if line.strip()]
+
+                content = (
+                    html_markdown if len(html_lines) > len(text_lines) * 0.8 else text_markdown
+                )  # HTML has at least 80% of text's content
+                body_format = "markdown"
+            elif content_type == "text/html":
+                # Only HTML available - convert to markdown
+                content = html_to_markdown(content)
+                body_format = "markdown"
+            elif content_type == "text/plain":
+                # Plain text - keep as is (already markdown-friendly)
+                body_format = "markdown"
+            else:
+                # Unknown format - keep as is
+                body_format = content_type
 
         return {
             "uid": uid,
@@ -487,13 +516,15 @@ class EmailClient:
         for part in email_message.walk():
             html_part, text_part = self._process_email_part(part, html_part, text_part, attachments)
 
-        # Choose content based on what's available
-        if html_part:
-            return html_part, "text/html", attachments
+        # Return both parts for later processing
+        if html_part and text_part:
+            return html_part, "text/html", attachments, text_part
+        elif html_part:
+            return html_part, "text/html", attachments, ""
         elif text_part:
-            return text_part, "text/plain", attachments
+            return text_part, "text/plain", attachments, ""
         else:
-            return "", "text/plain", attachments
+            return "", "text/plain", attachments, ""
 
     def _extract_single_part_content(self, email_message) -> tuple[str, str]:
         """Extract content from single-part email."""
@@ -512,7 +543,6 @@ class EmailClient:
 
     async def _get_email_metadata(self, imap, uid: str) -> dict[str, Any] | None:
         """Fetch email metadata (headers + flags + size) without body content."""
-        # ruff: noqa: C901
         try:
             # Fetch headers, flags, and size without body
             fetch_response = await imap.uid("fetch", uid, "(UID BODY.PEEK[HEADER] FLAGS RFC822.SIZE)")
@@ -1249,7 +1279,9 @@ class EmailClient:
             logger.error(f"Error creating folder {folder_name}: {e}")
             return False
 
-    async def move_to_folder(self, uid: str, source_folder: str, target_folder: str, create_if_missing: bool = True) -> bool:
+    async def move_to_folder(
+        self, uid: str, source_folder: str, target_folder: str, create_if_missing: bool = True
+    ) -> bool:
         """Move email to specified folder."""
         if not source_folder:
             raise ValueError("Source folder must be specified when moving email by UID")
@@ -1292,9 +1324,7 @@ class EmailClient:
             logger.error(f"Error moving email {uid} to {target_folder}: {e}")
             return False
 
-    async def get_email_by_uid(
-        self, uid: str, folder: str, output_format: str = "html"
-    ) -> dict[str, Any] | None:
+    async def get_email_by_uid(self, uid: str, folder: str, output_format: str = "html") -> dict[str, Any] | None:
         """Get a single email by its UID without truncation."""
         if not folder:
             raise ValueError("Folder must be specified when getting email by UID")
@@ -1441,13 +1471,17 @@ class EmailClient:
             raise ValueError("Folder must be specified when modifying flags by UID")
         return await self.modify_flags(uids, folder, flags, "add", silent)
 
-    async def remove_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def remove_flags(
+        self, uids: list[str], folder: str, flags: list[str], silent: bool = False
+    ) -> dict[str, bool]:
         """Remove flags from emails using -FLAGS operation."""
         if not folder:
             raise ValueError("Folder must be specified when modifying flags by UID")
         return await self.modify_flags(uids, folder, flags, "remove", silent)
 
-    async def replace_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def replace_flags(
+        self, uids: list[str], folder: str, flags: list[str], silent: bool = False
+    ) -> dict[str, bool]:
         """Replace all flags on emails using FLAGS operation."""
         if not folder:
             raise ValueError("Folder must be specified when modifying flags by UID")
@@ -1654,14 +1688,14 @@ class ClassicEmailHandler(EmailHandler):
     async def list_folders(self, pattern: str = "*", include_stats: bool = True) -> list[dict[str, Any]]:
         return await self.incoming_client.list_folders(pattern, include_stats)
 
-    async def move_to_folder(self, uid: str, source_folder: str, target_folder: str, create_if_missing: bool = True) -> bool:
+    async def move_to_folder(
+        self, uid: str, source_folder: str, target_folder: str, create_if_missing: bool = True
+    ) -> bool:
         if not source_folder:
             raise ValueError("Source folder must be specified when moving email by UID")
         return await self.incoming_client.move_to_folder(uid, source_folder, target_folder, create_if_missing)
 
-    async def get_email_by_uid(
-        self, uid: str, folder: str, output_format: str = "html"
-    ) -> dict[str, Any] | None:
+    async def get_email_by_uid(self, uid: str, folder: str, output_format: str = "html") -> dict[str, Any] | None:
         if not folder:
             raise ValueError("Folder must be specified when getting email by UID")
         return await self.incoming_client.get_email_by_uid(uid, folder, output_format)
@@ -1672,13 +1706,17 @@ class ClassicEmailHandler(EmailHandler):
             raise ValueError("Folder must be specified when modifying flags by UID")
         return await self.incoming_client.add_flags(uids, folder, flags, silent)
 
-    async def remove_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def remove_flags(
+        self, uids: list[str], folder: str, flags: list[str], silent: bool = False
+    ) -> dict[str, bool]:
         """Remove flags from emails."""
         if not folder:
             raise ValueError("Folder must be specified when modifying flags by UID")
         return await self.incoming_client.remove_flags(uids, folder, flags, silent)
 
-    async def replace_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def replace_flags(
+        self, uids: list[str], folder: str, flags: list[str], silent: bool = False
+    ) -> dict[str, bool]:
         """Replace all flags on emails."""
         if not folder:
             raise ValueError("Folder must be specified when modifying flags by UID")
