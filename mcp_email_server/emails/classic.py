@@ -359,7 +359,7 @@ class EmailClient:
 
         # Extract headers
         subject, sender, date = self._parse_email_headers(email_message)
-        
+
         # Decode MIME encoded headers
         subject = decode_mime_header(subject)
         sender = decode_mime_header(sender)
@@ -605,11 +605,11 @@ class EmailClient:
             to = msg.get("To", "")
             cc = msg.get("Cc", "")
             recipients = []
-            
+
             # Decode MIME encoded recipient fields
             to = decode_mime_header(to)
             cc = decode_mime_header(cc)
-            
+
             if to:
                 from email.utils import getaddresses
 

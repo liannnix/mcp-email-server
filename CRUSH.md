@@ -30,17 +30,20 @@ mcp-email-server/
 ## Key Components
 
 ### Core Modules:
+
 - **app.py** - MCP ресурсы и инструменты для работы с email
 - **cli.py** - CLI интерфейс с командами accounts, folders, metadata, emails, search
 - **config.py** - Pydantic модели для конфигурации (EmailSettings, ProviderSettings, Settings)
 
 ### Email Processing:
+
 - **EmailHandler** (абстрактный класс) - 12 async методов для работы с email
 - **EmailClient** - Классическая реализация IMAP клиента
 - **IMAPConnectionPool** - Пул соединений для оптимизации
 - **ParallelFolderProcessor** - Параллельная обработка папок
 
 ### Utilities:
+
 - **html_converter.py** - Конвертация HTML в Markdown и извлечение текста
 - **PerformanceConfig** - Конфигурация производительности
 
@@ -113,11 +116,13 @@ mcp-email-server/
 ### Total: 34 functions and 12 classes with methods
 
 **Key Functions:**
+
 - MCP tools: page_email, send_email, list_email_folders, move_emails_to_folder
 - CLI commands: accounts, folders, metadata, emails, search, test
 - Utilities: html_to_markdown, extract_plain_text_part, get_settings
 
 **Key Classes:**
+
 - EmailHandler (abstract) - Основной интерфейс обработки email
 - EmailClient - Классическая IMAP реализация
 - ClassicEmailHandler - Конкретная реализация обработчика

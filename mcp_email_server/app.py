@@ -18,7 +18,7 @@ logger.info("MCP Email Server initialized")
 
 
 @mcp.resource("email://{account_name}")
-async def get_account(account_name: str) -> EmailSettings | ProviderSettings | None:
+async def get_account(account_name: str) -> EmailSettings | None:
     logger.debug(f"Getting account: {account_name}")
     settings = get_settings()
     account = settings.get_account(account_name, masked=True)
@@ -27,7 +27,7 @@ async def get_account(account_name: str) -> EmailSettings | ProviderSettings | N
 
 
 @mcp.tool()
-async def list_available_accounts() -> list[EmailSettings | ProviderSettings]:
+async def list_available_accounts() -> list[EmailSettings]:
     logger.debug("Listing available accounts")
     settings = get_settings()
     logger.debug(f"Settings loaded from: {settings.model_config.get('toml_file', 'unknown')}")

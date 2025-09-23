@@ -207,9 +207,6 @@ class EmailSettings(AccountAttributes):
         )
 
 
-
-
-
 class Settings(BaseSettings):
     emails: list[EmailSettings] = []
 
@@ -244,13 +241,9 @@ class Settings(BaseSettings):
         """Use re-assigned for validation to work."""
         self.emails = [email, *self.emails]
 
-
-
     def delete_email(self, account_name: str) -> None:
         """Use re-assigned for validation to work."""
         self.emails = [email for email in self.emails if email.account_name != account_name]
-
-
 
     def get_account(self, account_name: str, masked: bool = False) -> EmailSettings | None:
         for email in self.emails:
@@ -271,7 +264,6 @@ class Settings(BaseSettings):
             if email.account_name in account_names:
                 raise ValueError(f"Duplicate account name {email.account_name}")
             account_names.add(email.account_name)
-
 
         return self
 

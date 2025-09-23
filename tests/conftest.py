@@ -74,9 +74,6 @@ def email_settings():
     )
 
 
-
-
-
 @pytest.fixture
 def mock_imap():
     """Fixture for a mocked IMAP client."""
