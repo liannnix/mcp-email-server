@@ -69,7 +69,7 @@ class EmailHandler(abc.ABC):
         """
 
     @abc.abstractmethod
-    async def move_to_folder(self, uid: str, target_folder: str, create_if_missing: bool = True) -> bool:
+    async def move_to_folder(self, uid: str, source_folder: str, target_folder: str, create_if_missing: bool = True) -> bool:
         """
         Move email to specified folder
         """
@@ -83,19 +83,19 @@ class EmailHandler(abc.ABC):
         """
 
     @abc.abstractmethod
-    async def add_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def add_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """
         Add flags to emails
         """
 
     @abc.abstractmethod
-    async def remove_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def remove_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """
         Remove flags from emails
         """
 
     @abc.abstractmethod
-    async def replace_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def replace_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """
         Replace all flags on emails
         """

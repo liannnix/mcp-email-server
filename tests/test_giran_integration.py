@@ -193,7 +193,7 @@ class TestGiranIntegration:
                 subject = email_meta.subject
 
                 # Retrieve content
-                email_data = await handler.get_email_by_uid(uid, output_format="html")
+                email_data = await handler.get_email_by_uid(uid, "ALT", output_format="html")
 
                 assert email_data is not None, f"Should retrieve email {uid} from subfolder"
                 assert email_data.get("uid") == uid, "UID should match for subfolder email"

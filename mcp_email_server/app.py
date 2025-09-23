@@ -246,6 +246,7 @@ async def move_emails_to_folder(
     account_name: Annotated[str, Field(description="The name of the email account.")],
     uids: Annotated[list[str | int], Field(description="List of email UIDs to move.")],
     target_folder: Annotated[str, Field(description="The target folder name.")],
+    source_folder: Annotated[str, Field(description="The source folder containing the emails.")],
     create_if_missing: Annotated[bool, Field(description="Create folder if it doesn't exist")] = True,
 ) -> dict[str, Any]:
     handler = dispatch_handler(account_name)
@@ -259,7 +260,7 @@ async def move_emails_to_folder(
         uid_str = str(uid)
         # Create folder on first email if needed
         create_folder = create_if_missing if i == 0 else False
-        results[uid_str] = await handler.move_to_folder(uid_str, target_folder, create_folder)
+        results[uid_str] = await handler.move_to_folder(uid_str, source_folder, target_folder, create_folder)
 
     successful = sum(results.values())
     return {
@@ -278,6 +279,7 @@ async def add_email_flags(
     account_name: Annotated[str, Field(description="The name of the email account.")],
     uids: Annotated[list[str | int], Field(description="List of email UIDs to add flags to.")],
     flags: Annotated[list[str], Field(description="List of flags to add (e.g., ['ProcessedByBot', 'Seen']).")],
+    folder: Annotated[str, Field(description="The folder containing the emails.")],
     silent: Annotated[
         bool, Field(description="Use silent operation to suppress server responses (default: False)")
     ] = False,
@@ -287,7 +289,7 @@ async def add_email_flags(
     # Convert UIDs to strings
     uid_strings = [str(uid) for uid in uids]
 
-    results = await handler.add_flags(uid_strings, flags, silent)
+    results = await handler.add_flags(uid_strings, folder, flags, silent)
 
     successful = sum(results.values())
     return {
@@ -305,6 +307,7 @@ async def remove_email_flags(
     account_name: Annotated[str, Field(description="The name of the email account.")],
     uids: Annotated[list[str | int], Field(description="List of email UIDs to remove flags from.")],
     flags: Annotated[list[str], Field(description="List of flags to remove (e.g., ['ProcessedByBot', 'Flagged']).")],
+    folder: Annotated[str, Field(description="The folder containing the emails.")],
     silent: Annotated[
         bool, Field(description="Use silent operation to suppress server responses (default: False)")
     ] = False,
@@ -314,7 +317,7 @@ async def remove_email_flags(
     # Convert UIDs to strings
     uid_strings = [str(uid) for uid in uids]
 
-    results = await handler.remove_flags(uid_strings, flags, silent)
+    results = await handler.remove_flags(uid_strings, folder, flags, silent)
 
     successful = sum(results.values())
     return {

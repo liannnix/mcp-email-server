@@ -1176,8 +1176,10 @@ class EmailClient:
             logger.error(f"Error creating folder {folder_name}: {e}")
             return False
 
-    async def move_to_folder(self, uid: str, target_folder: str, create_if_missing: bool = True) -> bool:
+    async def move_to_folder(self, uid: str, source_folder: str, target_folder: str, create_if_missing: bool = True) -> bool:
         """Move email to specified folder."""
+        if not source_folder:
+            raise ValueError("Source folder must be specified when moving email by UID")
         try:
             # Ensure target folder exists (do this before opening IMAP connection)
             if create_if_missing:
@@ -1186,11 +1188,11 @@ class EmailClient:
                     logger.error(f"Failed to create folder: {target_folder}")
                     return False
 
-            async with self.imap_connection() as imap:
+            async with self.imap_connection(select_folder=source_folder) as imap:
                 # Try MOVE command first (RFC 6851)
                 try:
                     await imap.uid("move", uid, target_folder)
-                    logger.info(f"Moved email {uid} to {target_folder} using MOVE")
+                    logger.info(f"Moved email {uid} from {source_folder} to {target_folder} using MOVE")
                     return True
                 except Exception as move_error:
                     logger.debug(f"MOVE not supported: {move_error}")
@@ -1310,7 +1312,7 @@ class EmailClient:
         return results
 
     async def modify_flags(
-        self, uids: list[str], flags: list[str], operation: str, silent: bool = False
+        self, uids: list[str], folder: str, flags: list[str], operation: str, silent: bool = False
     ) -> dict[str, bool]:
         """Core flag modification method using IMAP STORE command."""
         if not uids or not flags:
@@ -1325,7 +1327,7 @@ class EmailClient:
         if len(uids) == 1:
             uid = uids[0]
             try:
-                async with self.imap_connection() as imap:
+                async with self.imap_connection(select_folder=folder) as imap:
                     response = await imap.uid("store", str(uid), store_cmd, flags_str)
                     success = response and response.result == "OK"
                     result = {str(uid): success}
@@ -1345,7 +1347,7 @@ class EmailClient:
         uid_list = ",".join(str(uid) for uid in uids)
 
         try:
-            async with self.imap_connection() as imap:
+            async with self.imap_connection(select_folder=folder) as imap:
                 try:
                     # Try batch operation first
                     return await self._execute_batch_flag_operation(
@@ -1360,17 +1362,23 @@ class EmailClient:
             logger.error(f"Error in flag modification: {e}")
             return {str(uid): False for uid in uids}
 
-    async def add_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def add_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Add flags to emails using +FLAGS operation."""
-        return await self.modify_flags(uids, flags, "add", silent)
+        if not folder:
+            raise ValueError("Folder must be specified when modifying flags by UID")
+        return await self.modify_flags(uids, folder, flags, "add", silent)
 
-    async def remove_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def remove_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Remove flags from emails using -FLAGS operation."""
-        return await self.modify_flags(uids, flags, "remove", silent)
+        if not folder:
+            raise ValueError("Folder must be specified when modifying flags by UID")
+        return await self.modify_flags(uids, folder, flags, "remove", silent)
 
-    async def replace_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def replace_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Replace all flags on emails using FLAGS operation."""
-        return await self.modify_flags(uids, flags, "replace", silent)
+        if not folder:
+            raise ValueError("Folder must be specified when modifying flags by UID")
+        return await self.modify_flags(uids, folder, flags, "replace", silent)
 
     async def send_email(
         self, recipients: list[str], subject: str, body: str, cc: list[str] | None = None, bcc: list[str] | None = None
@@ -1583,17 +1591,23 @@ class ClassicEmailHandler(EmailHandler):
             raise ValueError("Folder must be specified when getting email by UID")
         return await self.incoming_client.get_email_by_uid(uid, folder, output_format)
 
-    async def add_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def add_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Add flags to emails."""
-        return await self.incoming_client.add_flags(uids, flags, silent)
+        if not folder:
+            raise ValueError("Folder must be specified when modifying flags by UID")
+        return await self.incoming_client.add_flags(uids, folder, flags, silent)
 
-    async def remove_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def remove_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Remove flags from emails."""
-        return await self.incoming_client.remove_flags(uids, flags, silent)
+        if not folder:
+            raise ValueError("Folder must be specified when modifying flags by UID")
+        return await self.incoming_client.remove_flags(uids, folder, flags, silent)
 
-    async def replace_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
+    async def replace_flags(self, uids: list[str], folder: str, flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Replace all flags on emails."""
-        return await self.incoming_client.replace_flags(uids, flags, silent)
+        if not folder:
+            raise ValueError("Folder must be specified when modifying flags by UID")
+        return await self.incoming_client.replace_flags(uids, folder, flags, silent)
 
     async def close(self) -> None:
         """Close all connections and cleanup resources"""
