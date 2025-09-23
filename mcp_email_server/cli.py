@@ -334,6 +334,7 @@ def page(
     order: str = typer.Option("desc", "--order", help="Sort order: 'asc' or 'desc'"),
     output_format: str = typer.Option("html", "--format", help="Output format: 'html' or 'markdown'"),
     truncate_body: int | None = typer.Option(None, "--truncate", help="Truncate body to N characters"),
+    uid: list[int] = typer.Option(None, "--uid", help="Filter by specific UID (can be used multiple times)"),
 ):
     """Paginate emails with various filters."""
     account_name = get_account_name(account_name)
@@ -362,12 +363,15 @@ def page(
                 order=order,
                 output_format=output_format,
                 truncate_body=truncate_body,
+                uids=uid,
             )
         )
 
     console.print(f"📧 [bold]Emails from {account_name}[/bold] (Page {page}, Size: {page_size}, Total: {response.total})")
     if folder:
         console.print(f"📁 Folder: {folder}")
+    if uid:
+        console.print(f"🔍 UIDs: {', '.join(map(str, uid))}")
     console.print("-" * 80)
 
     if not response.emails:
