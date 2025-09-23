@@ -112,7 +112,7 @@ async def page_email(
     if uids:
         if not folder:
             raise ValueError("Folder must be specified when filtering by UID")
-        
+
         emails = []
         not_found = []
 
