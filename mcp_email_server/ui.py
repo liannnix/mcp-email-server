@@ -3,7 +3,7 @@ import gradio as gr
 from mcp_email_server.config import EmailSettings, get_settings, store_settings
 
 
-def create_ui():  # noqa: C901
+def create_ui():
     # Create a Gradio interface
     with gr.Blocks(title="Email Settings Configuration") as app:
         gr.Markdown("# Email Settings Configuration")

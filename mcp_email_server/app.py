@@ -192,7 +192,7 @@ async def page_email(
         page=page,
         page_size=page_size,
         before=before,
-        since=since,
+        after=since,  # Use 'after' parameter as defined in EmailHandler interface
         subject=subject,
         body=body,
         text=text,

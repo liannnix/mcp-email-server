@@ -112,6 +112,10 @@ ignore = [
     "TRY003",
     # try-consider-else
     "TRY300",
+    # B008 - function call in argument defaults (standard for Typer)
+    "B008",
+    # C901 - function too complex (acceptable for CLI functions with many options)
+    "C901",
 ]
 
 [tool.ruff.lint.per-file-ignores]
