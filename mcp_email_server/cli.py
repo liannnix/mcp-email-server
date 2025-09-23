@@ -334,10 +334,16 @@ def page(
     order: str = typer.Option("desc", "--order", help="Sort order: 'asc' or 'desc'"),
     output_format: str = typer.Option("html", "--format", help="Output format: 'html' or 'markdown'"),
     truncate_body: int | None = typer.Option(None, "--truncate", help="Truncate body to N characters"),
-    uid: list[int] = typer.Option(None, "--uid", help="Filter by specific UID (can be used multiple times)"),
+    uid: list[str] = typer.Option(None, "--uid", help="Filter by specific UID (can be used multiple times)"),
 ):
     """Paginate emails with various filters."""
     account_name = get_account_name(account_name)
+    
+    # Validate that folder is specified when using UID filter
+    if uid and not folder:
+        console.print("[red]❌ Error: Folder must be specified when filtering by UID[/red]")
+        console.print("[yellow]Use --folder option to specify the folder containing the emails[/yellow]")
+        return
 
     with Progress(
         SpinnerColumn(),
@@ -348,6 +354,9 @@ def page(
 
         # Import the MCP page_email function
         from mcp_email_server.app import page_email
+        
+        # Convert string UIDs to integers for MCP function
+        uids_int = [int(uid_str) for uid_str in uid] if uid else None
         
         response = asyncio.run(
             page_email(
@@ -363,7 +372,7 @@ def page(
                 order=order,
                 output_format=output_format,
                 truncate_body=truncate_body,
-                uids=uid,
+                uids=uids_int,
             )
         )
 
@@ -375,7 +384,11 @@ def page(
     console.print("-" * 80)
 
     if not response.emails:
-        console.print("[yellow]No emails found[/yellow]")
+        if uid:
+            console.print(f"[yellow]No emails found for UIDs: {', '.join(map(str, uid))}[/yellow]")
+            console.print("[yellow]The emails may have been deleted or the UIDs are incorrect[/yellow]")
+        else:
+            console.print("[yellow]No emails found[/yellow]")
         return
 
     for i, email in enumerate(response.emails, 1):

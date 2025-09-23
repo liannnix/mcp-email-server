@@ -344,7 +344,9 @@ class EmailClient:
         if imap is not None:
             return await _fetch_and_parse(imap)
         else:
-            async with self.imap_connection(select_folder=folder or ALL_FOLDERS) as imap:
+            if not folder:
+                raise ValueError("Folder must be specified when getting email by UID")
+            async with self.imap_connection(select_folder=folder) as imap:
                 return await _fetch_and_parse(imap)
 
     def _parse_email_data(
@@ -1216,9 +1218,11 @@ class EmailClient:
             return False
 
     async def get_email_by_uid(
-        self, uid: str, output_format: str = "html", folder: str | None = None
+        self, uid: str, folder: str, output_format: str = "html"
     ) -> dict[str, Any] | None:
         """Get a single email by its UID without truncation."""
+        if not folder:
+            raise ValueError("Folder must be specified when getting email by UID")
         return await self.get_single_email(uid, output_format, truncate_body=None, folder=folder)
 
     def _normalize_flags(self, flags: list[str]) -> list[str]:
@@ -1573,9 +1577,11 @@ class ClassicEmailHandler(EmailHandler):
         return await self.incoming_client.move_to_folder(uid, target_folder, create_if_missing)
 
     async def get_email_by_uid(
-        self, uid: str, output_format: str = "html", folder: str | None = None
+        self, uid: str, folder: str, output_format: str = "html"
     ) -> dict[str, Any] | None:
-        return await self.incoming_client.get_email_by_uid(uid, output_format, folder=folder)
+        if not folder:
+            raise ValueError("Folder must be specified when getting email by UID")
+        return await self.incoming_client.get_email_by_uid(uid, folder, output_format)
 
     async def add_flags(self, uids: list[str], flags: list[str], silent: bool = False) -> dict[str, bool]:
         """Add flags to emails."""

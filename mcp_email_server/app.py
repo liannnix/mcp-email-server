@@ -110,12 +110,15 @@ async def page_email(
 
     # Handle UID filter - if UIDs are specified, ignore other filters and get specific emails
     if uids:
+        if not folder:
+            raise ValueError("Folder must be specified when filtering by UID")
+        
         emails = []
         not_found = []
 
         for uid in uids:
             uid_str = str(uid)
-            email_data = await handler.get_email_by_uid(uid_str, output_format=output_format)
+            email_data = await handler.get_email_by_uid(uid_str, folder, output_format)
 
             if email_data:
                 # Convert to EmailData model for consistency
@@ -189,7 +192,7 @@ async def page_email(
         page=page,
         page_size=page_size,
         before=before,
-        after=since,  # Use 'after' parameter instead of 'since'
+        since=since,
         subject=subject,
         body=body,
         text=text,

@@ -76,7 +76,7 @@ class EmailHandler(abc.ABC):
 
     @abc.abstractmethod
     async def get_email_by_uid(
-        self, uid: str, output_format: str = "html", folder: str | None = None
+        self, uid: str, folder: str, output_format: str = "html"
     ) -> dict[str, Any] | None:
         """
         Get a single email by its UID without truncation
