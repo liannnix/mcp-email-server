@@ -172,13 +172,13 @@ class TestClassicEmailHandler:
         # Apply the mock
         with patch.object(classic_handler.incoming_client, "add_flags", mock_add_flags):
             # Call the method
-            result = await classic_handler.add_flags(["123", "456"], ["Flagged"])
+            result = await classic_handler.add_flags(["123", "456"], "INBOX", ["Flagged"])
 
             # Verify the result
             assert result == {"123": True, "456": True}
 
             # Verify the client method was called correctly
-            mock_add_flags.assert_called_once_with(["123", "456"], ["Flagged"], False)
+            mock_add_flags.assert_called_once_with(["123", "456"], "INBOX", ["Flagged"], False)
 
     @pytest.mark.asyncio
     async def test_remove_flags(self, classic_handler):
@@ -189,13 +189,13 @@ class TestClassicEmailHandler:
         # Apply the mock
         with patch.object(classic_handler.incoming_client, "remove_flags", mock_remove_flags):
             # Call the method
-            result = await classic_handler.remove_flags(["789"], ["Seen"], silent=True)
+            result = await classic_handler.remove_flags(["789"], "INBOX", ["Seen"], silent=True)
 
             # Verify the result
             assert result == {"789": True}
 
             # Verify the client method was called correctly
-            mock_remove_flags.assert_called_once_with(["789"], ["Seen"], True)
+            mock_remove_flags.assert_called_once_with(["789"], "INBOX", ["Seen"], True)
 
     @pytest.mark.asyncio
     async def test_move_to_folder(self, classic_handler):
@@ -206,13 +206,13 @@ class TestClassicEmailHandler:
         # Apply the mock
         with patch.object(classic_handler.incoming_client, "move_to_folder", mock_move):
             # Call the method
-            result = await classic_handler.move_to_folder("123", "Archive")
+            result = await classic_handler.move_to_folder("123", "INBOX", "Archive")
 
             # Verify the result
             assert result is True
 
             # Verify the client method was called correctly
-            mock_move.assert_called_once_with("123", "Archive", True)
+            mock_move.assert_called_once_with("123", "INBOX", "Archive", True)
 
 
 class TestEmailClientSSLVerification:

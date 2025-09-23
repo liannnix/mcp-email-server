@@ -280,15 +280,15 @@ This is the email body."""
         mock_connection_context.__aexit__ = AsyncMock(return_value=None)
 
         with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
-            result = await email_client.add_flags(["123", "456"], ["Flagged"])
+            result = await email_client.add_flags(["123", "456"], "INBOX", ["Flagged"])
 
             # Verify the result
             assert result == {"123": True, "456": True}
 
             # Verify IMAP methods were called correctly
             # Note: login and logout are not called when using connection pool
-            # With ALL_FOLDERS (empty string), select should not be called
-            mock_imap.select.assert_not_called()
+            # With specified folder, select should be called
+            mock_imap.select.assert_called_once_with("INBOX")
             mock_imap.uid.assert_called_once_with("store", "123,456", "+FLAGS", "(\\Flagged)")
 
     @pytest.mark.asyncio
@@ -316,12 +316,13 @@ This is the email body."""
         mock_connection_context.__aexit__ = AsyncMock(return_value=None)
 
         with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
-            result = await email_client.remove_flags(["789"], ["Seen"])
+            result = await email_client.remove_flags(["789"], "INBOX", ["Seen"])
 
             # Verify the result
             assert result == {"789": True}
 
             # Verify IMAP methods were called correctly
+            mock_imap.select.assert_called_once_with("INBOX")
             mock_imap.uid.assert_called_once_with("store", "789", "-FLAGS", "(\\Seen)")
 
     @pytest.mark.asyncio
@@ -350,15 +351,15 @@ This is the email body."""
 
         with patch.object(email_client.connection_pool, "get_connection", return_value=mock_connection_context):
             with patch.object(email_client, "create_folder_if_needed", return_value=True):
-                result = await email_client.move_to_folder("123", "Archive")
+                result = await email_client.move_to_folder("123", "INBOX", "Archive")
 
                 # Verify the result
                 assert result is True
 
                 # Verify IMAP methods were called correctly
                 # Note: login and logout are not called when using connection pool
-                # With ALL_FOLDERS (empty string), select should not be called
-                mock_imap.select.assert_not_called()
+                # With specified folder, select should be called
+                mock_imap.select.assert_called_once_with("INBOX")
                 mock_imap.uid.assert_called_once_with("move", "123", "Archive")
 
     @pytest.mark.asyncio
