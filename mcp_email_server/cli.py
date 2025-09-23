@@ -3,6 +3,7 @@ import sys
 
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
@@ -478,6 +479,77 @@ def test(account_name: str | None = typer.Option(None, "--account", "-a", help="
 
     except Exception as e:
         console.print(f"[red]❌ Connection test failed: {e}[/red]")
+        return False
+
+
+@app.command()
+def show(
+    account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
+    folder: str = typer.Option(..., "--folder", "-f", help="Email folder (e.g., INBOX, Archive)"),
+    uid: str = typer.Option(..., "--uid", "-u", help="Email UID"),
+):
+    """Show specific email by UID with markdown rendering."""
+    import asyncio
+
+    account_name = get_account_name(account_name)
+
+    try:
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            transient=True,
+        ) as progress:
+            progress.add_task(description=f"Fetching email {uid} from {folder}...", total=None)
+
+            # Import the MCP page_email function
+            from mcp_email_server.app import page_email
+
+            # Use page_email with UID filter to get specific email
+            response = asyncio.run(
+                page_email(
+                    account_name=account_name,
+                    folder=folder,
+                    uids=[int(uid)],
+                    output_format="markdown",
+                )
+            )
+
+            if not response.emails:
+                console.print(f"[red]❌ Email with UID {uid} not found in folder {folder}[/red]")
+                return False
+
+            email_data = response.emails[0]
+
+            # Display email with rich formatting
+            console.print("\n[bold cyan]📧 Email Details[/bold cyan]")
+            console.print(f"[bold]From:[/bold] {email_data.sender}")
+            console.print(f"[bold]Subject:[/bold] {email_data.subject}")
+            console.print(f"[bold]Date:[/bold] {email_data.date.strftime('%Y-%m-%d %H:%M:%S')}")
+            console.print(f"[bold]Folder:[/bold] {folder}")
+            console.print(f"[bold]UID:[/bold] {uid}")
+
+            if email_data.attachments:
+                console.print(f"[bold]Attachments:[/bold] {', '.join(email_data.attachments)}")
+
+            console.print("\n[bold cyan]📝 Content[/bold cyan]")
+            console.print("─" * 80)
+
+            # Render markdown content
+            if email_data.body:
+                markdown_content = Markdown(email_data.body)
+                console.print(markdown_content)
+            else:
+                console.print("[italic]No content available[/italic]")
+
+            console.print("─" * 80)
+
+            return True
+
+    except ValueError as e:
+        console.print(f"[red]❌ Invalid UID format: {e}[/red]")
+        return False
+    except Exception as e:
+        console.print(f"[red]❌ Error fetching email: {e}[/red]")
         return False
 
 
