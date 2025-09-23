@@ -321,6 +321,94 @@ def search(
 
 
 @app.command()
+def page(
+    account_name: str | None = typer.Option(None, "--account", "-a", help="Account name"),
+    page: int = typer.Option(1, "--page", "-p", help="Page number (starting from 1)"),
+    page_size: int = typer.Option(10, "--size", "-s", help="Number of emails per page"),
+    folder: str | None = typer.Option(None, "--folder", "-f", help="Folder name (default: all folders)"),
+    subject: str | None = typer.Option(None, "--subject", help="Filter by subject"),
+    from_address: str | None = typer.Option(None, "--from", help="Filter by sender address"),
+    to_address: str | None = typer.Option(None, "--to", help="Filter by recipient address"),
+    unread_only: bool = typer.Option(False, "--unread", help="Show only unread emails"),
+    flagged_only: bool = typer.Option(False, "--flagged", help="Show only flagged emails"),
+    order: str = typer.Option("desc", "--order", help="Sort order: 'asc' or 'desc'"),
+    output_format: str = typer.Option("html", "--format", help="Output format: 'html' or 'markdown'"),
+    truncate_body: int | None = typer.Option(None, "--truncate", help="Truncate body to N characters"),
+):
+    """Paginate emails with various filters."""
+    account_name = get_account_name(account_name)
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        transient=True,
+    ) as progress:
+        progress.add_task(description=f"Fetching emails from {account_name}...", total=None)
+
+        # Import the MCP page_email function
+        from mcp_email_server.app import page_email
+        
+        response = asyncio.run(
+            page_email(
+                account_name=account_name,
+                page=page,
+                page_size=page_size,
+                folder=folder,
+                subject=subject,
+                from_address=from_address,
+                to_address=to_address,
+                unread_only=unread_only,
+                flagged_only=flagged_only,
+                order=order,
+                output_format=output_format,
+                truncate_body=truncate_body,
+            )
+        )
+
+    console.print(f"📧 [bold]Emails from {account_name}[/bold] (Page {page}, Size: {page_size}, Total: {response.total})")
+    if folder:
+        console.print(f"📁 Folder: {folder}")
+    console.print("-" * 80)
+
+    if not response.emails:
+        console.print("[yellow]No emails found[/yellow]")
+        return
+
+    for i, email in enumerate(response.emails, 1):
+        # Format size based on body length
+        size_kb = len(email.body) / 1024
+        size_str = f"{size_kb:.1f} KB" if size_kb < 1024 else f"{size_kb / 1024:.1f} MB"
+
+        # Format flags
+        flags = []
+        if email.is_read:
+            flags.append("📖 Read")
+        else:
+            flags.append("📨 Unread")
+        if email.is_flagged:
+            flags.append("🚩 Flagged")
+        if email.is_answered:
+            flags.append("↩️ Answered")
+        if email.attachments:
+            flags.append("📎 Attachments")
+
+        console.print(f"{i}. [bold]{email.subject}[/bold]")
+        console.print(f"   From: {email.sender}")
+        console.print(f"   Date: {email.date.strftime('%Y-%m-%d %H:%M') if email.date else 'Unknown'}")
+        console.print(f"   Size: {size_str}")
+        console.print(f"   UID: [cyan]{email.uid}[/cyan]")
+        if flags:
+            console.print(f"   {' | '.join(flags)}")
+        
+        # Show truncated body preview
+        if email.body:
+            preview = email.body[:200] + "..." if len(email.body) > 200 else email.body
+            console.print(f"   Preview: {preview}")
+        
+        console.print()
+
+
+@app.command()
 def test(account_name: str | None = typer.Option(None, "--account", "-a", help="Account name")):
     """Test email server connection."""
     account_name = get_account_name(account_name)
